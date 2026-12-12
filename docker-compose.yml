@@ -2,7 +2,7 @@
 # RomM + shared ROM library, plain Docker Compose.
 # Copy .env.example to .env, fill the required values,
 # then run: docker compose up -d
-name: ${COMPOSE_PROJECT_NAME:-romm-gaming-stack}
+name: ${COMPOSE_PROJECT_NAME:-astralemu-server}
 
 services:
   romm-db:

@@ -1,4 +1,4 @@
-# romm-gaming-stack
+# AstralEmu Server
 
 A plain Docker Compose stack: [RomM](https://github.com/rommapp/romm) (ROM
 library, metadata, saves) next to a GPU-accelerated Steam and EmuDeck desktop
