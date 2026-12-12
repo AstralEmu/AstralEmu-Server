@@ -50,6 +50,89 @@ services:
     ports:
       - "${ROMM_PORT:-8080}:8080"
 
+  # Creates the home directory tree with the right owner before Steam starts.
+  # RomM's library is mounted below it, so Docker would otherwise create
+  # the parent folders owned by root and EmuDeck could not write there.
+  steam-init:
+    image: ${INIT_IMAGE:-busybox:stable}
+    restart: "no"
+    user: "0:0"
+    command:
+      - sh
+      - -c
+      - >-
+        mkdir -p /home-dir/Emulation/roms /home-dir/Emulation/bios
+        /home-dir/Emulation/saves &&
+        chown ${PUID:-1000}:${PGID:-1000} /home-dir /home-dir/Emulation
+        /home-dir/Emulation/bios /home-dir/Emulation/saves
+    volumes:
+      - ${STEAM_HOME_DIR:-./data/steam/home}:/home-dir
+
+  # Steam + EmuDeck desktop with NVIDIA acceleration, streamed with
+  # Sunshine/Moonlight or the noVNC web UI (josh5/steam-headless).
+  steam-headless:
+    image: ${STEAM_IMAGE:-josh5/steam-headless:latest}
+    restart: unless-stopped
+    depends_on:
+      steam-init:
+        condition: service_completed_successfully
+    shm_size: ${STEAM_SHM_SIZE:-2g}
+    ipc: host
+    ulimits:
+      nofile:
+        soft: 1024
+        hard: 524288
+    cap_add:
+      - NET_ADMIN
+      - SYS_ADMIN
+      - SYS_NICE
+    security_opt:
+      - seccomp:unconfined
+      - apparmor:unconfined
+    # NVIDIA Container Toolkit. Pick the GPU with NVIDIA_VISIBLE_DEVICES
+    # (index or UUID, see nvidia-smi -L); the other GPUs stay untouched.
+    runtime: nvidia
+    # Host networking is required for physical controllers and Sunshine.
+    network_mode: host
+    hostname: ${STEAM_NAME:-SteamHeadless}
+    extra_hosts:
+      - "${STEAM_NAME:-SteamHeadless}:127.0.0.1"
+    environment:
+      TZ: ${TZ:-UTC}
+      USER_LOCALES: ${USER_LOCALES:-en_US.UTF-8 UTF-8}
+      DISPLAY: ${STEAM_DISPLAY:-:55}
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      UMASK: ${UMASK:-000}
+      USER_PASSWORD: ${USER_PASSWORD:?set USER_PASSWORD}
+      MODE: primary
+      WEB_UI_MODE: ${WEB_UI_MODE:-vnc}
+      ENABLE_VNC_AUDIO: "true"
+      PORT_NOVNC_WEB: ${PORT_NOVNC_WEB:-8083}
+      ENABLE_STEAM: "true"
+      STEAM_ARGS: ${STEAM_ARGS:--silent}
+      ENABLE_SUNSHINE: ${ENABLE_SUNSHINE:-true}
+      SUNSHINE_USER: ${SUNSHINE_USER:-admin}
+      SUNSHINE_PASS: ${SUNSHINE_PASS:?set SUNSHINE_PASS}
+      ENABLE_EVDEV_INPUTS: "true"
+      FORCE_X11_DUMMY_CONFIG: ${FORCE_X11_DUMMY_CONFIG:-true}
+      NVIDIA_DRIVER_CAPABILITIES: all
+      NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
+    devices:
+      - /dev/fuse
+      - /dev/uinput
+    device_cgroup_rules:
+      - "c 13:* rmw"
+    volumes:
+      # Home of the desktop user: Steam, EmuDeck, Emulation/{bios,saves}.
+      - ${STEAM_HOME_DIR:-./data/steam/home}:/home/default
+      # Steam game library (add /mnt/games as a library path in Steam).
+      - ${STEAM_GAMES_DIR:-./data/steam/games}:/mnt/games
+      # The same ROM folders RomM manages: no copy, no duplicate.
+      - ${ROMM_LIBRARY_DIR:-./data/library}/roms:/home/default/Emulation/roms
+      - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/.X11-unix:/tmp/.X11-unix
+      - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/pulse:/tmp/pulse
+
 volumes:
   romm-db-data:
   romm-resources:
