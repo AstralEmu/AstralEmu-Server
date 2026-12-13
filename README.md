@@ -99,7 +99,13 @@ launch for RetroArch, DuckStation, Flycast and PCSX2.
 - `/dev/input` is a dedicated, size-limited tmpfs inside the container
   (`config/systemd/input-tmpfs.service`): `shinputd` creates the virtual
   device nodes there, and the dashboard flags any other mount layout under
-  that path as unexpected.
+  that path as unexpected. The tmpfs must stay mounted without `nodev`, or
+  opening the virtual devices fails with `EACCES`.
+- The kernel creates virtual input devices (char major 13) after the container
+  starts, so the compose file carries `device_cgroup_rules: ["c 13:* rmw"]`.
+  When the engine itself runs inside an LXC container, that container must
+  allow the same major too (`lxc.cgroup2.devices.allow: c 13:* rwm`), or the
+  compositor never opens the keyboard, mouse and gamepads.
 - Controllers used in the streamed session are the **client's own**: the
   browser forwards its gamepad to the virtual controller that `shinputd`
   creates in the container. Do not bind `/dev/input` into the container:

@@ -1,4 +1,6 @@
 [Unit]
+# nodev must NOT be set: the device nodes shinputd creates here would then fail
+# to open with EACCES for the compositor, Steam and Sunshine.
 Description=Private tmpfs for the container-local input device nodes
 Before=steam-headless-shinputd.service
 After=local-fs.target
@@ -7,5 +9,5 @@ After=local-fs.target
 Type=oneshot
 RemainAfterExit=yes
 ExecStartPre=/bin/mkdir -p /dev/input
-ExecStart=/bin/mount -t tmpfs -o size=64m,mode=0755,nosuid,nodev tmpfs /dev/input
+ExecStart=/bin/mount -t tmpfs -o size=64m,mode=0755,nosuid tmpfs /dev/input
 ExecStop=/bin/umount /dev/input
