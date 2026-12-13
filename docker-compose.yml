@@ -187,6 +187,7 @@ services:
       # Read by config/emudeck/*.sh through /run/steam-headless/environment;
       # empty means the script defaults.
       EMUDECK_EMULATORS: ${EMUDECK_EMULATORS:-}
+      ROMM_ROMS_DIR: ${ROMM_ROMS_DIR:-/home/steamheadless/Emulation/romm}
       DECKY_PLUGIN_URLS: ${DECKY_PLUGIN_URLS:-}
     devices:
       - /dev/fuse
@@ -207,8 +208,11 @@ services:
       - ${STEAM_NVIDIA_DIR:-./data/steam/nvidia}:/var/lib/steam-headless
       # Steam game library (add /mnt/games as a library path in Steam).
       - ${STEAM_GAMES_DIR:-./data/steam/games}:/mnt/games
-      # The same ROM folders RomM manages: no copy, no duplicate.
-      - ${ROMM_LIBRARY_DIR:-./data/library}/roms:/home/steamheadless/Emulation/roms
+      # The same ROM folders RomM manages: no copy, no duplicate. They are
+      # mounted beside EmuDeck's own roms tree, and one-shot provisioning links
+      # them in (config/emudeck/link-library.sh), because the two tools name the
+      # system folders differently (3ds vs n3ds, ngc vs gc).
+      - ${ROMM_LIBRARY_DIR:-./data/library}/roms:/home/steamheadless/Emulation/romm
       - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/.X11-unix:/tmp/.X11-unix
       - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/pulse:/tmp/pulse
       # Optional drop-ins: keyboard layout (XKB_DEFAULT_LAYOUT) and the WebRTC
@@ -221,6 +225,7 @@ services:
       - ${STEAM_DROPIN_DIR:-./config/systemd}/emudeck-provision.conf:/etc/systemd/system/multi-user.target.d/50-emudeck-provision.conf:ro
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/provision.sh:/usr/local/bin/emudeck-provision:ro
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/decky.sh:/usr/local/bin/decky-provision:ro
+      - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/link-library.sh:/usr/local/bin/romm-library-link:ro
 
 volumes:
   romm-db-data:
