@@ -35,11 +35,25 @@ services:
       DB_USER: ${DB_USER:-romm-user}
       DB_PASSWD: ${DB_PASSWD:?set DB_PASSWD}
       ROMM_AUTH_SECRET_KEY: ${ROMM_AUTH_SECRET_KEY:?set ROMM_AUTH_SECRET_KEY}
+      # Metadata providers. Key-based ones stay empty until you add a key;
+      # toggle-only ones default to enabled, RomM's own defaults stay intact.
+      IGDB_CLIENT_ID: ${IGDB_CLIENT_ID:-}
+      IGDB_CLIENT_SECRET: ${IGDB_CLIENT_SECRET:-}
+      MOBYGAMES_API_KEY: ${MOBYGAMES_API_KEY:-}
       SCREENSCRAPER_USER: ${SCREENSCRAPER_USER:-}
       SCREENSCRAPER_PASSWORD: ${SCREENSCRAPER_PASSWORD:-}
-      RETROACHIEVEMENTS_API_KEY: ${RETROACHIEVEMENTS_API_KEY:-}
       STEAMGRIDDB_API_KEY: ${STEAMGRIDDB_API_KEY:-}
+      RETROACHIEVEMENTS_API_KEY: ${RETROACHIEVEMENTS_API_KEY:-}
+      DEMOZOO_API_KEY: ${DEMOZOO_API_KEY:-}
       HASHEOUS_API_ENABLED: ${HASHEOUS_API_ENABLED:-true}
+      PLAYMATCH_API_ENABLED: ${PLAYMATCH_API_ENABLED:-true}
+      LAUNCHBOX_API_ENABLED: ${LAUNCHBOX_API_ENABLED:-true}
+      FLASHPOINT_API_ENABLED: ${FLASHPOINT_API_ENABLED:-true}
+      HLTB_API_ENABLED: ${HLTB_API_ENABLED:-true}
+      TGDB_API_ENABLED: ${TGDB_API_ENABLED:-true}
+      STEAM_API_ENABLED: ${STEAM_API_ENABLED:-true}
+      POUET_API_ENABLED: ${POUET_API_ENABLED:-true}
+      CSDB_API_ENABLED: ${CSDB_API_ENABLED:-true}
     volumes:
       - romm-resources:/romm/resources
       - romm-redis-data:/redis-data
@@ -72,11 +86,16 @@ services:
   # Sunshine/Moonlight or the noVNC web UI (josh5/steam-headless).
   steam-headless:
     image: ${STEAM_IMAGE:-josh5/steam-headless:latest}
+    # The image boots systemd inside the container. Docker ignores this
+    # extension key; compose2bootc turns it into Quadlet Systemd=always
+    # (podman needs --systemd=always for /sbin/init to boot).
+    x-systemd: always
     restart: unless-stopped
     depends_on:
       steam-init:
         condition: service_completed_successfully
-    shm_size: ${STEAM_SHM_SIZE:-2g}
+    # ipc: host shares the host /dev/shm; podman refuses shm_size in that
+    # mode, so the size is the host's (Docker silently ignores the pair).
     ipc: host
     ulimits:
       nofile:
@@ -86,6 +105,13 @@ services:
       - NET_ADMIN
       - SYS_ADMIN
       - SYS_NICE
+      # shinputd (container-local virtual input) refuses to start without these
+      # two for its kernel ownership preflight.
+      - DAC_READ_SEARCH
+      - SYS_PTRACE
+      # shinputd creates the virtual gamepad/keyboard device nodes; mknod is
+      # dropped from the default capability set.
+      - MKNOD
     security_opt:
       - seccomp:unconfined
       - apparmor:unconfined
@@ -100,38 +126,47 @@ services:
     environment:
       TZ: ${TZ:-UTC}
       USER_LOCALES: ${USER_LOCALES:-en_US.UTF-8 UTF-8}
-      DISPLAY: ${STEAM_DISPLAY:-:55}
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
       UMASK: ${UMASK:-000}
       USER_PASSWORD: ${USER_PASSWORD:?set USER_PASSWORD}
       MODE: primary
-      WEB_UI_MODE: ${WEB_UI_MODE:-vnc}
-      ENABLE_VNC_AUDIO: "true"
-      PORT_NOVNC_WEB: ${PORT_NOVNC_WEB:-8083}
+      # Steam and gamescope run on Wayland; the web UI (SHUI v3) streams the
+      # session over WebRTC and listens on 8483 with its own TLS certificate.
+      DISPLAY_MODE: ${DISPLAY_MODE:-wayland}
+      INITIAL_DISPLAY_WIDTH: ${INITIAL_DISPLAY_WIDTH:-1920}
+      INITIAL_DISPLAY_HEIGHT: ${INITIAL_DISPLAY_HEIGHT:-1080}
+      INITIAL_DISPLAY_REFRESH: ${INITIAL_DISPLAY_REFRESH:-120}
       ENABLE_STEAM: "true"
       STEAM_ARGS: ${STEAM_ARGS:--silent}
       ENABLE_SUNSHINE: ${ENABLE_SUNSHINE:-true}
       SUNSHINE_USER: ${SUNSHINE_USER:-admin}
       SUNSHINE_PASS: ${SUNSHINE_PASS:?set SUNSHINE_PASS}
       ENABLE_EVDEV_INPUTS: "true"
-      FORCE_X11_DUMMY_CONFIG: ${FORCE_X11_DUMMY_CONFIG:-true}
       NVIDIA_DRIVER_CAPABILITIES: all
       NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
     devices:
       - /dev/fuse
       - /dev/uinput
+      # Virtual gamepads/keyboards inside the container (shinputd needs uhid).
+      - /dev/uhid
     device_cgroup_rules:
       - "c 13:* rmw"
     volumes:
       # Home of the desktop user: Steam, EmuDeck, Emulation/{bios,saves}.
       - ${STEAM_HOME_DIR:-./data/steam/home}:/home/default
+      # Cache of the NVIDIA 32-bit compatibility libraries: without it every
+      # restart downloads the ~550 MB installer again.
+      - ${STEAM_NVIDIA_DIR:-./data/steam/nvidia}:/var/lib/steam-headless
       # Steam game library (add /mnt/games as a library path in Steam).
       - ${STEAM_GAMES_DIR:-./data/steam/games}:/mnt/games
       # The same ROM folders RomM manages: no copy, no duplicate.
       - ${ROMM_LIBRARY_DIR:-./data/library}/roms:/home/default/Emulation/roms
       - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/.X11-unix:/tmp/.X11-unix
       - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/pulse:/tmp/pulse
+      # Optional drop-ins: keyboard layout (XKB_DEFAULT_LAYOUT) and the WebRTC
+      # public address. Both are read by systemd units inside the container.
+      - ${STEAM_DROPIN_DIR:-./config/systemd}/00-xkb-layout.conf:/etc/systemd/system/service.d/00-xkb-layout.conf:ro
 
 volumes:
   romm-db-data:
