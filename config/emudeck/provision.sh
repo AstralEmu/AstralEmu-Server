@@ -9,9 +9,11 @@ set -euo pipefail
 home="${HOME:?HOME is not set}"
 folder="${home}/.config/EmuDeck"
 backend="${folder}/backend"
-marker="${folder}/.provisioned-v${EMUDECK_PROVISION_VERSION:-1}"
+marker="${folder}/.provisioned-v${EMUDECK_PROVISION_VERSION:-2}"
 url="${EMUDECK_BACKEND_URL:-https://github.com/dragoonDorise/EmuDeck.git}"
-emulators="${EMUDECK_EMULATORS:-ra azahar melonds mgba dolphin duckstation pcsx2 ppsspp}"
+# ryujinx is the key EmuDeck keeps, but its installer now downloads
+# Ryubing Canary from git.ryujinx.app (backend functions/EmuScripts/emuDeckRyujinx.sh).
+emulators="${EMUDECK_EMULATORS:-ra azahar melonds mgba dolphin duckstation pcsx2 ppsspp ryujinx}"
 wait_seconds="${EMUDECK_WAIT_STEAM_SECONDS:-600}"
 
 if [[ -e "${marker}" ]]; then
