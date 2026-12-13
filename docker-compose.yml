@@ -64,6 +64,45 @@ services:
     ports:
       - "${ROMM_PORT:-8080}:8080"
 
+  # Streamed emulation desktop: every supported emulator ships in the image,
+  # launched through RomM's broker protocol. No host port: a reverse proxy
+  # serves it from RomM's own origin under /streaming (see README).
+  webstation:
+    image: ${WEBSTATION_IMAGE:-ghcr.io/romm-streaming/romm-webstation:v0.18.0}
+    # The image is amd64 only.
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-UTC}
+      # URL prefix of the room UI and broker API. Must equal RomM's
+      # streaming.containers[].subfolder and the reverse proxy mount path,
+      # trailing slash included.
+      SUBFOLDER: ${WEBSTATION_SUBFOLDER:-/streaming/}
+      # Shared password RomM sends as X-Broker-Secret. The broker refuses to
+      # start without it, and RomM's config.yml must carry the same value.
+      BROKER_SECRET: ${BROKER_SECRET:?set BROKER_SECRET}
+    volumes:
+      # Emulator settings, BIOS/firmware, saves and the broker's exports.
+      - ${WEBSTATION_CONFIG_DIR:-./data/webstation/config}:/config
+      # Same host folder and same path as RomM's library mount: RomM sends
+      # the library paths it sees, so both containers must agree.
+      - ${ROMM_LIBRARY_DIR:-./data/library}:/romm/library:ro
+    shm_size: "1gb"
+    # NVIDIA Container Toolkit, driver 580 or newer. The toolkit adds
+    # nvidia0/nvidiactl/uvm but not the modeset node; without it Vulkan
+    # renders into a black stream.
+    runtime: nvidia
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [compute, video, graphics, utility]
+    devices:
+      - /dev/nvidia-modeset:/dev/nvidia-modeset
+
   # Creates the home directory tree with the right owner before Steam starts.
   # RomM's library is mounted below it, so Docker would otherwise create
   # the parent folders owned by root and EmuDeck could not write there.

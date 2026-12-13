@@ -11,7 +11,10 @@ games, saves and BIOS files between RomM and the emulators.
 ## Requirements
 
 - Docker with the Compose plugin.
-- An NVIDIA GPU with the NVIDIA Container Toolkit (`runtime: nvidia`).
+- An NVIDIA GPU with the NVIDIA Container Toolkit (`runtime: nvidia`),
+  driver 580 or newer (595.80 or newer preferred) for the streaming sidecar.
+  Run `sudo nvidia-modprobe --modeset` once on the host so
+  `/dev/nvidia-modeset` exists.
 - On the host, the `uinput`, `uhid` and `fuse` kernel devices
   (`/dev/uinput`, `/dev/uhid`, `/dev/fuse`). `uhid` is what the
   container-local virtual gamepads and keyboards are built on.
@@ -29,6 +32,7 @@ games, saves and BIOS files between RomM and the emulators.
 | Service | Address |
 | --- | --- |
 | RomM | `http://<host>:8080` (`ROMM_PORT`) |
+| Streamed emulators (webstation) | Same origin as RomM, path `/streaming/` (reverse proxy) |
 | Steam desktop (SHUI web UI) | `https://<host>:8483` (self-signed certificate) |
 | Sunshine (Moonlight) | `https://<host>:47990` |
 
@@ -41,9 +45,54 @@ Everything lives under `./data` unless you set the `*_DIR` variables.
 | `${ROMM_LIBRARY_DIR}/roms/<platform>` | The ROMs, shared by RomM and the emulators |
 | `${STEAM_HOME_DIR}/Emulation/{bios,saves}` | EmuDeck BIOS and save folders |
 | `${STEAM_GAMES_DIR}` | Steam library (`/mnt/games` in the container) |
+| `${WEBSTATION_CONFIG_DIR}` | Emulator settings, BIOS/firmware, saves and broker exports |
 
 The `steam-init` one-shot service prepares the home folder owner so the
 mounted ROM folder does not leave root-owned parents behind.
+
+## Streamed emulation (webstation)
+
+The `webstation` service runs
+[`ghcr.io/romm-streaming/romm-webstation`](https://github.com/romm-streaming/romm-broker):
+a desktop with every supported emulator, streamed to the browser and launched
+by RomM through its broker protocol. It reads the same ROM library as RomM
+and stores emulator settings, BIOS/firmware and saves under
+`${WEBSTATION_CONFIG_DIR}`.
+
+The container publishes no host port. A reverse proxy in front of RomM maps
+the path `/streaming/` to `webstation:3000` on the compose network and
+forwards websocket upgrades without stripping the prefix. RomM's backend
+calls the broker server to server at `http://webstation:3000`.
+
+`BROKER_SECRET` is required in `.env` (generate one with
+`openssl rand -hex 32`). It is the shared password RomM sends as
+`X-Broker-Secret`: the broker refuses to start without it, and every
+session call fails with 403 when the two sides differ. Register the container
+in RomM's `config.yml` with the matching secret:
+
+```yaml
+# ${ROMM_CONFIG_DIR}/config.yml
+streaming:
+  enabled: true
+  containers:
+    - platform: ps2
+      host: /streaming
+      broker_host: http://webstation:3000
+      subfolder: /streaming
+      broker_secret: "<the BROKER_SECRET value>"
+      protocol: webstation
+      emulator: pcsx2
+      label: WEBSTATION
+```
+
+Add one entry per platform and emulator. The `subfolder` value must match
+the sidecar's `WEBSTATION_SUBFOLDER` (default `/streaming/`), and the
+reverse proxy must mount it at that same path.
+
+The image is amd64 only. Each emulator needs a one-time setup from a desktop
+session (BIOS, firmware, controllers) before RomM can launch a game in it;
+BIOS files uploaded to a platform in RomM are then copied into place at
+launch for RetroArch, DuckStation, Flycast and PCSX2.
 
 ## Controllers, keyboard layout, WebRTC
 
