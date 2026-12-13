@@ -184,6 +184,10 @@ services:
       ENABLE_EVDEV_INPUTS: "true"
       NVIDIA_DRIVER_CAPABILITIES: all
       NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
+      # Read by config/emudeck/*.sh through /run/steam-headless/environment;
+      # empty means the script defaults.
+      EMUDECK_EMULATORS: ${EMUDECK_EMULATORS:-}
+      DECKY_PLUGIN_URLS: ${DECKY_PLUGIN_URLS:-}
     devices:
       - /dev/fuse
       - /dev/uinput
@@ -212,6 +216,11 @@ services:
       - ${STEAM_DROPIN_DIR:-./config/systemd}/00-xkb-layout.conf:/etc/systemd/system/service.d/00-xkb-layout.conf:ro
       - ${STEAM_DROPIN_DIR:-./config/systemd}/input-tmpfs.service:/etc/systemd/system/input-tmpfs.service:ro
       - ${STEAM_DROPIN_DIR:-./config/systemd}/shinputd-input-tmpfs.conf:/etc/systemd/system/steam-headless-shinputd.service.d/30-input-tmpfs.conf:ro
+      # One-shot, idempotent EmuDeck + Decky Loader provisioning (see README).
+      - ${STEAM_DROPIN_DIR:-./config/systemd}/emudeck-provision.service:/etc/systemd/system/emudeck-provision.service:ro
+      - ${STEAM_DROPIN_DIR:-./config/systemd}/emudeck-provision.conf:/etc/systemd/system/multi-user.target.d/50-emudeck-provision.conf:ro
+      - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/provision.sh:/usr/local/bin/emudeck-provision:ro
+      - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/decky.sh:/usr/local/bin/decky-provision:ro
 
 volumes:
   romm-db-data:

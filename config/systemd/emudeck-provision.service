@@ -1,0 +1,14 @@
+[Unit]
+Description=Provision EmuDeck and Decky Loader (one-shot, idempotent)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=infinity
+EnvironmentFile=-/run/steam-headless/environment
+User=steamheadless
+Environment=HOME=/home/steamheadless
+ExecStart=/usr/local/bin/emudeck-provision
+ExecStart=+/usr/local/bin/decky-provision
