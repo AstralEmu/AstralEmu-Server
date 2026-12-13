@@ -47,6 +47,10 @@ mounted ROM folder does not leave root-owned parents behind.
 
 ## Controllers, keyboard layout, WebRTC
 
+- `/dev/input` is a dedicated, size-limited tmpfs inside the container
+  (`config/systemd/input-tmpfs.service`): `shinputd` creates the virtual
+  device nodes there, and the dashboard flags any other mount layout under
+  that path as unexpected.
 - Controllers used in the streamed session are the **client's own**: the
   browser forwards its gamepad to the virtual controller that `shinputd`
   creates in the container. Do not bind `/dev/input` into the container:

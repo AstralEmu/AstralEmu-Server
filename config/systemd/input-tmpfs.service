@@ -1,0 +1,11 @@
+[Unit]
+Description=Private tmpfs for the container-local input device nodes
+Before=steam-headless-shinputd.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/bin/mkdir -p /dev/input
+ExecStart=/bin/mount -t tmpfs -o size=64m,mode=0755,nosuid,nodev tmpfs /dev/input
+ExecStop=/bin/umount /dev/input

@@ -167,6 +167,8 @@ services:
       # Optional drop-ins: keyboard layout (XKB_DEFAULT_LAYOUT) and the WebRTC
       # public address. Both are read by systemd units inside the container.
       - ${STEAM_DROPIN_DIR:-./config/systemd}/00-xkb-layout.conf:/etc/systemd/system/service.d/00-xkb-layout.conf:ro
+      - ${STEAM_DROPIN_DIR:-./config/systemd}/input-tmpfs.service:/etc/systemd/system/input-tmpfs.service:ro
+      - ${STEAM_DROPIN_DIR:-./config/systemd}/shinputd-input-tmpfs.conf:/etc/systemd/system/steam-headless-shinputd.service.d/30-input-tmpfs.conf:ro
 
 volumes:
   romm-db-data:
