@@ -192,15 +192,19 @@ services:
     device_cgroup_rules:
       - "c 13:* rmw"
     volumes:
-      # Home of the desktop user: Steam, EmuDeck, Emulation/{bios,saves}.
-      - ${STEAM_HOME_DIR:-./data/steam/home}:/home/default
+      # Home of the desktop user (the image hardcodes /home/steamheadless):
+      # Steam login, SHUI account, Sunshine pairing, EmuDeck, Emulation/.
+      # It must be a bind mount: the image would otherwise use an anonymous
+      # volume that Podman deletes with the container (--rm), and every
+      # recreation would wipe the Steam session.
+      - ${STEAM_HOME_DIR:-./data/steam/home}:/home/steamheadless
       # Cache of the NVIDIA 32-bit compatibility libraries: without it every
       # restart downloads the ~550 MB installer again.
       - ${STEAM_NVIDIA_DIR:-./data/steam/nvidia}:/var/lib/steam-headless
       # Steam game library (add /mnt/games as a library path in Steam).
       - ${STEAM_GAMES_DIR:-./data/steam/games}:/mnt/games
       # The same ROM folders RomM manages: no copy, no duplicate.
-      - ${ROMM_LIBRARY_DIR:-./data/library}/roms:/home/default/Emulation/roms
+      - ${ROMM_LIBRARY_DIR:-./data/library}/roms:/home/steamheadless/Emulation/roms
       - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/.X11-unix:/tmp/.X11-unix
       - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/pulse:/tmp/pulse
       # Optional drop-ins: keyboard layout (XKB_DEFAULT_LAYOUT) and the WebRTC
