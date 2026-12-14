@@ -217,6 +217,8 @@ services:
       # them in (config/emudeck/link-library.sh), because the two tools name the
       # system folders differently (3ds vs n3ds, ngc vs gc).
       - ${ROMM_LIBRARY_DIR:-./data/library}/roms:/home/steamheadless/Emulation/romm
+      # Firmware/BIOS kept once in RomM's library, read by the emulators here.
+      - ${ROMM_LIBRARY_DIR:-./data/library}/bios:/home/steamheadless/Emulation/bios
       - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/.X11-unix:/tmp/.X11-unix
       - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/pulse:/tmp/pulse
       # Optional drop-ins: keyboard layout (XKB_DEFAULT_LAYOUT) and the WebRTC
@@ -230,7 +232,6 @@ services:
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/provision.sh:/usr/local/bin/emudeck-provision:ro
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/decky.sh:/usr/local/bin/decky-provision:ro
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/link-library.sh:/usr/local/bin/romm-library-link:ro
-      - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/srm-add.sh:/usr/local/bin/srm-add:ro
 
 volumes:
   romm-db-data:

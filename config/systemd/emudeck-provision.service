@@ -13,4 +13,3 @@ Environment=HOME=/home/steamheadless
 ExecStart=/usr/local/bin/emudeck-provision
 ExecStart=+/usr/local/bin/decky-provision
 ExecStart=/usr/local/bin/romm-library-link
-ExecStart=/usr/local/bin/srm-add
