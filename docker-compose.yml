@@ -62,9 +62,9 @@ services:
       - ${ROMM_ASSETS_DIR:-./data/assets}:/romm/assets
       - ${ROMM_CONFIG_DIR:-./data/config}:/romm/config
     ports:
-      # Not 8080: steam-headless runs on the host network and its Steam client exposes the
-      # Chromium debugging port on 127.0.0.1:8080, which Decky Loader reads. A published
-      # port 8080 would answer there with RomM's HTML and Decky would never attach.
+      # Not 8080: steam-headless is on the host network and Steam serves its
+      # debugging port on 127.0.0.1:8080, which Decky Loader reads. A published
+      # 8080 answers there with RomM's HTML and Decky never attaches.
       - "${ROMM_PORT:-8090}:8080"
 
   # Streamed emulation desktop: every supported emulator ships in the image,
