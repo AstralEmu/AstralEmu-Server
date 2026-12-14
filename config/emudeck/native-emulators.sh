@@ -25,6 +25,10 @@ retroarch_version=${RETROARCH_VERSION:-1.22.2}
 dolphin_release=${DOLPHIN_RELEASE:-2609b}
 retroarch_url="https://buildbot.libretro.com/stable/${retroarch_version}/linux/x86_64/RetroArch.7z"
 dolphin_url="https://dl.dolphin-emu.org/releases/${dolphin_release}/dolphin-${dolphin_release}-x64.AppImage"
+melonds_version=${MELONDS_VERSION:-1.1}
+ppsspp_version=${PPSSPP_VERSION:-2.0}
+melonds_url="https://melonds.kuribo64.net/downloads/melonDS-${melonds_version}-appimage-x86_64.zip"
+ppsspp_url="https://github.com/hrydgard/ppsspp/releases/download/v${ppsspp_version}/PPSSPP-v${ppsspp_version}-anylinux-x86_64.AppImage"
 
 log() { printf 'native-emulators: %s\n' "$*"; }
 
@@ -66,6 +70,49 @@ if [ ! -x "${apps}/dolphin.AppImage" ] || \
     printf '%s\n' "${dolphin_release}" >"${marker_dir}/dolphin.version"
 fi
 
+if [ ! -x "${apps}/melonDS.AppImage" ] || \
+   [ "$(cat "${marker_dir}/melonds.version" 2>/dev/null)" != "${melonds_version}" ]; then
+    log "installing melonDS ${melonds_version}"
+    tmp=$(mktemp -d)
+    curl -fsSL --retry 3 -o "${tmp}/melonds.zip" "${melonds_url}"
+    python3 - "${tmp}/melonds.zip" "${tmp}" <<'PY'
+import sys
+import zipfile
+
+archive, dest = sys.argv[1:3]
+with zipfile.ZipFile(archive) as zf:
+    if zf.testzip() is not None:
+        sys.exit("corrupt melonDS archive")
+    names = [n for n in zf.namelist() if n.endswith(".AppImage")]
+    if len(names) != 1 or "/" in names[0]:
+        sys.exit("expected one top-level AppImage, got %r" % names)
+    zf.extract(names[0], dest)
+    print(names[0])
+PY
+    appimage=$(find "${tmp}" -maxdepth 1 -name '*.AppImage' -type f | head -1)
+    if ! grep -q ELF < <(head -c 4 "${appimage}"); then
+        echo "native-emulators: no AppImage in ${melonds_url}" >&2
+        exit 1
+    fi
+    install -o "${user}" -g "${user}" -m 755 "${appimage}" "${apps}/melonDS.AppImage"
+    rm -rf "${tmp}"
+    printf '%s\n' "${melonds_version}" >"${marker_dir}/melonds.version"
+fi
+
+if [ ! -x "${apps}/PPSSPP.AppImage" ] || \
+   [ "$(cat "${marker_dir}/ppsspp.version" 2>/dev/null)" != "${ppsspp_version}" ]; then
+    log "installing PPSSPP ${ppsspp_version}"
+    tmp=$(mktemp -d)
+    curl -fsSL --retry 3 -o "${tmp}/ppsspp.AppImage" "${ppsspp_url}"
+    if ! grep -q ELF < <(head -c 4 "${tmp}/ppsspp.AppImage"); then
+        echo "native-emulators: ${ppsspp_url} is not an ELF binary" >&2
+        exit 1
+    fi
+    install -o "${user}" -g "${user}" -m 755 "${tmp}/ppsspp.AppImage" "${apps}/PPSSPP.AppImage"
+    rm -rf "${tmp}"
+    printf '%s\n' "${ppsspp_version}" >"${marker_dir}/ppsspp.version"
+fi
+
 # The shim. Kept small and literal so anyone reading the emulator launcher sees
 # where the call really goes.
 shim="${1:-/usr/local/bin/flatpak}"
@@ -99,6 +146,16 @@ case "${appid}" in
                 exec "${app}" -c "${cfg}" "$@"
             fi
             exec "${app}" "$@"
+        fi
+        ;;
+    net.kuribo64.melonDS)
+        if [ -x "${home}/Applications/melonDS.AppImage" ]; then
+            APPIMAGE_EXTRACT_AND_RUN=1 exec "${home}/Applications/melonDS.AppImage" "$@"
+        fi
+        ;;
+    org.ppsspp.PPSSPP)
+        if [ -x "${home}/Applications/PPSSPP.AppImage" ]; then
+            APPIMAGE_EXTRACT_AND_RUN=1 exec "${home}/Applications/PPSSPP.AppImage" "$@"
         fi
         ;;
     org.DolphinEmu.dolphin-emu)
