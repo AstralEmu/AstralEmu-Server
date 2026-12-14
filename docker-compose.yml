@@ -144,6 +144,10 @@ services:
       nofile:
         soft: 1024
         hard: 524288
+    # Emulators start dozens of threads per game (Ryujinx died with a thread
+    # allocation failure under the default limit of 2048), so this is well
+    # above what a session needs and still bounded.
+    pids_limit: 8192
     cap_add:
       - NET_ADMIN
       - SYS_ADMIN

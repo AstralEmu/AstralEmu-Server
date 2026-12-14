@@ -38,6 +38,34 @@ sys.argv[0] = str(api)
 runpy.run_path(str(api), run_name="__main__")
 PY
 
+# EmuDeck's own metadata for some systems omits an extension EmuDeck itself
+# installs (the 3DS .cia), so Retro Library skipped those games: declare the
+# missing extensions in the clone's metadata before the list is built. Applied
+# on every run because the clone is refreshed by git pull above. Format:
+# "<system>=<ext>[,<ext>] ..." (EMUDECK_EXTRA_EXTENSIONS overrides it).
+extra_extensions="${EMUDECK_EXTRA_EXTENSIONS:-n3ds=cia}"
+if [[ -n "${extra_extensions}" ]]; then
+    python3 - "${python_backend}/configs/common/roms" "${extra_extensions}" <<'PY'
+import pathlib
+import sys
+
+root, table = pathlib.Path(sys.argv[1]), sys.argv[2]
+for pair in table.split():
+    system, additions = pair.split("=", 1)
+    metadata = root / system / "metadata.txt"
+    if not metadata.is_file():
+        continue
+    text = metadata.read_text(encoding="utf-8")
+    line = next((l for l in text.splitlines() if l.startswith("extensions:")), "")
+    if not line:
+        continue
+    declared = [e.strip().lower() for e in line.split(":", 1)[1].split(",") if e.strip()]
+    missing = [e for e in additions.split(",") if e.lower() not in declared]
+    if missing:
+        metadata.write_text(text.replace(line, line.rstrip(",") + "," + ",".join(missing), 1), encoding="utf-8")
+PY
+fi
+
 # TEMPORARY LOCAL PATCHES of the Retro Library plugin (decky-rom-library 1.5.x), re-applied
 # after every plugin reinstall; remove each one once upstream fixes it:
 #  1. The plugin reaches its page only through an entry it adds to Steam's main menu and on
