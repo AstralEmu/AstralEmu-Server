@@ -10,11 +10,15 @@ set -euo pipefail
 user="${DECKY_USER:-steamheadless}"
 home="$(getent passwd "${user}" | cut -d: -f6)"
 [[ -n "${home}" ]] || { echo "unknown user ${user}" >&2; exit 1; }
-marker="${home}/homebrew/.provisioned-v${DECKY_PROVISION_VERSION:-1}"
+marker="${home}/homebrew/.provisioned-v${DECKY_PROVISION_VERSION:-2}"
 installer="${DECKY_INSTALLER_URL:-https://github.com/SteamDeckHomebrew/decky-installer/releases/latest/download/install_release.sh}"
-plugins="${DECKY_PLUGIN_URLS:-https://github.com/EmuDeck/EmuDecky/releases/latest/download/EmuDecky.zip}"
+# EmuDeck's own official plugins (EmuDeck backend functions/ToolScripts/emuDeckPlugins.sh installs
+# the same two zips): EmuDecky and Retro Library (decky-rom-library).
+plugins="${DECKY_PLUGIN_URLS:-https://github.com/EmuDeck/EmuDecky/releases/latest/download/EmuDecky.zip https://github.com/EmuDeck/decky-rom-library/releases/latest/download/decky-rom-library.zip}"
 
-if [[ -e "${marker}" ]]; then
+# The marker lives in the persistent home, but plugin_loader.service lives in the
+# container's /etc, which a container recreation resets: both must be present.
+if [[ -e "${marker}" ]] && systemctl cat plugin_loader.service >/dev/null 2>&1; then
     exit 0
 fi
 
