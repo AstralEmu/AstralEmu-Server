@@ -117,7 +117,8 @@ services:
         mkdir -p /home-dir/Emulation/roms /home-dir/Emulation/bios
         /home-dir/Emulation/saves &&
         chown ${PUID:-1000}:${PGID:-1000} /home-dir /home-dir/Emulation
-        /home-dir/Emulation/bios /home-dir/Emulation/saves
+        /home-dir/Emulation/roms /home-dir/Emulation/bios
+        /home-dir/Emulation/saves
     volumes:
       - ${STEAM_HOME_DIR:-./data/steam/home}:/home-dir
 
