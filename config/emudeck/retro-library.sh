@@ -38,4 +38,19 @@ sys.argv[0] = str(api)
 runpy.run_path(str(api), run_name="__main__")
 PY
 
+# TEMPORARY LOCAL PATCH. The plugin only reaches its page through an entry it adds
+# to Steam's main menu, and on current Steam builds it logs "Could not find menu
+# items to patch" (webhelper_js.txt), so no entry appears. The route itself works:
+# add a button to the plugin's Decky panel that opens it. Remove this block once
+# the plugin finds the menu items again. Idempotent; re-applied after a reinstall.
+plugin_js="${home}/homebrew/plugins/decky-rom-library/dist/index.js"
+anchor='window.SP_REACT.createElement(deckyFrontendLib.PanelSection, { title: "Settings" },'
+button='window.SP_REACT.createElement(deckyFrontendLib.PanelSection, { title: "Library" }, window.SP_REACT.createElement(deckyFrontendLib.PanelSectionRow, null, window.SP_REACT.createElement(deckyFrontendLib.ButtonItem, { layout: "below", onClick: () => { deckyFrontendLib.Router.CloseSideMenus(); deckyFrontendLib.Router.Navigate("/emudeck-rom-library"); } }, "Open Retro Library"))),'
+if [[ -f "${plugin_js}" ]] && ! grep -Fq "Open Retro Library" "${plugin_js}"; then
+    content="$(<"${plugin_js}")"
+    [[ "${content}" == *"${anchor}"* ]] || { echo "Retro Library panel layout changed: patch not applied" >&2; exit 1; }
+    cp "${plugin_js}" "${plugin_js}.orig"
+    printf '%s\n' "${content/"${anchor}"/"${button}${anchor}"}" >"${plugin_js}"
+fi
+
 python3 "${backend}/api.py" rl_init
