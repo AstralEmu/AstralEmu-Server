@@ -236,6 +236,7 @@ services:
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/decky.sh:/usr/local/bin/decky-provision:ro
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/link-library.sh:/usr/local/bin/romm-library-link:ro
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/retro-library.sh:/usr/local/bin/retro-library:ro
+      - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/sunshine-apps.sh:/usr/local/bin/sunshine-apps:ro
 
 volumes:
   romm-db-data:
