@@ -63,7 +63,8 @@ remount_view() {
     local lower="$1" upper="$2" dir="$3"
     if mountpoint -q "${dir}"; then
         need_remount "${upper}" "${dir}" || return 0
-        if pgrep -f -- "${dir}/" >/dev/null 2>&1; then
+        users="$(pgrep -f -- "${dir}/" || true)"
+        if [[ -n "${users}" ]] && grep -qvx -e "$$" -e "${PPID}" <<<"${users}"; then
             echo "an emulator is running: ${dir} is left mounted until the next run" >&2
             return 0
         fi
