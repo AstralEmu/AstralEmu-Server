@@ -15,4 +15,6 @@ ExecStart=+/usr/local/bin/decky-provision
 ExecStart=+/usr/local/bin/romm-library-link
 ExecStart=/usr/local/bin/sunshine-apps
 ExecStart=/usr/local/bin/ryujinx-setup
+# root: writes the flatpak shim under /usr/local/bin.
+ExecStart=+/usr/local/bin/native-emulators
 ExecStart=/usr/local/bin/retro-library
