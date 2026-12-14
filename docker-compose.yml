@@ -227,6 +227,7 @@ services:
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/provision.sh:/usr/local/bin/emudeck-provision:ro
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/decky.sh:/usr/local/bin/decky-provision:ro
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/link-library.sh:/usr/local/bin/romm-library-link:ro
+      - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/srm-add.sh:/usr/local/bin/srm-add:ro
 
 volumes:
   romm-db-data:
