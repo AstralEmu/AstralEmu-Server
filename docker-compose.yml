@@ -172,6 +172,13 @@ services:
       - "${STEAM_NAME:-SteamHeadless}:127.0.0.1"
     environment:
       TZ: ${TZ:-UTC}
+      # EmuDeck installs its emulators as AppImages, and an AppImage cannot
+      # mount itself here: the image ships fusermount without the setuid bit,
+      # so a non-root session fails with "No suitable fusermount binary found
+      # on the $PATH" and the game never starts. Extract-and-run needs no FUSE;
+      # it costs a few seconds at each launch. Set it to 0 only if FUSE is
+      # fixed in the image.
+      APPIMAGE_EXTRACT_AND_RUN: ${APPIMAGE_EXTRACT_AND_RUN:-1}
       USER_LOCALES: ${USER_LOCALES:-en_US.UTF-8 UTF-8}
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
