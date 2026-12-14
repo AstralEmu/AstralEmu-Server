@@ -237,6 +237,9 @@ services:
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/link-library.sh:/usr/local/bin/romm-library-link:ro
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/retro-library.sh:/usr/local/bin/retro-library:ro
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/sunshine-apps.sh:/usr/local/bin/sunshine-apps:ro
+      - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/ryujinx-setup.sh:/usr/local/bin/ryujinx-setup:ro
+      - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/steam-native-shortcuts.sh:/usr/local/bin/steam-native-shortcuts:ro
+      - ${STEAM_DROPIN_DIR:-./config/systemd}/steam-native-shortcuts.conf:/etc/systemd/system/steam-headless-steam.service.d/50-native-shortcuts.conf:ro
 
 volumes:
   romm-db-data:

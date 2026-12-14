@@ -38,19 +38,54 @@ sys.argv[0] = str(api)
 runpy.run_path(str(api), run_name="__main__")
 PY
 
-# TEMPORARY LOCAL PATCH. The plugin only reaches its page through an entry it adds
-# to Steam's main menu, and on current Steam builds it logs "Could not find menu
-# items to patch" (webhelper_js.txt), so no entry appears. The route itself works:
-# add a button to the plugin's Decky panel that opens it. Remove this block once
-# the plugin finds the menu items again. Idempotent; re-applied after a reinstall.
+# TEMPORARY LOCAL PATCHES of the Retro Library plugin (decky-rom-library 1.5.x), re-applied
+# after every plugin reinstall; remove each one once upstream fixes it:
+#  1. The plugin reaches its page only through an entry it adds to Steam's main menu and on
+#     current Steam builds it logs "Could not find menu items to patch": add an "Open Retro
+#     Library" button to its Decky panel (same route).
+#  2. It wraps the game path in single quotes without escaping, so a name such as
+#     "Luigi's Mansion 2 HD.nsp" breaks the shell command Steam runs: escape the quotes.
+# Idempotent (markers), keeps index.js.orig, fails loudly when the plugin layout changed.
 plugin_js="${home}/homebrew/plugins/decky-rom-library/dist/index.js"
-anchor='window.SP_REACT.createElement(deckyFrontendLib.PanelSection, { title: "Settings" },'
-button='window.SP_REACT.createElement(deckyFrontendLib.PanelSection, { title: "Library" }, window.SP_REACT.createElement(deckyFrontendLib.PanelSectionRow, null, window.SP_REACT.createElement(deckyFrontendLib.ButtonItem, { layout: "below", onClick: () => { deckyFrontendLib.Router.CloseSideMenus(); deckyFrontendLib.Router.Navigate("/emudeck-rom-library"); } }, "Open Retro Library"))),'
-if [[ -f "${plugin_js}" ]] && ! grep -Fq "Open Retro Library" "${plugin_js}"; then
-    content="$(<"${plugin_js}")"
-    [[ "${content}" == *"${anchor}"* ]] || { echo "Retro Library panel layout changed: patch not applied" >&2; exit 1; }
-    cp "${plugin_js}" "${plugin_js}.orig"
-    printf '%s\n' "${content/"${anchor}"/"${button}${anchor}"}" >"${plugin_js}"
+if [[ -f "${plugin_js}" ]]; then
+    python3 - "${plugin_js}" <<'PY'
+import shutil
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as handle:
+    text = handle.read()
+
+patches = [
+    (
+        "Open Retro Library",
+        'window.SP_REACT.createElement(deckyFrontendLib.PanelSection, { title: "Settings" },',
+        'window.SP_REACT.createElement(deckyFrontendLib.PanelSection, { title: "Library" }, '
+        "window.SP_REACT.createElement(deckyFrontendLib.PanelSectionRow, null, "
+        "window.SP_REACT.createElement(deckyFrontendLib.ButtonItem, { layout: \"below\", "
+        "onClick: () => { deckyFrontendLib.Router.CloseSideMenus(); "
+        'deckyFrontendLib.Router.Navigate("/emudeck-rom-library"); } }, "Open Retro Library"))),'
+        'window.SP_REACT.createElement(deckyFrontendLib.PanelSection, { title: "Settings" },',
+    ),
+    (
+        "String(game).replace(",
+        "launcher.replace(/{file.path}/g, `'${game}'`)",
+        "launcher.replace(/{file.path}/g, `'${String(game).replace(/'/g, \"'\\\\''\")}'`)",
+    ),
+]
+changed = False
+for marker, anchor, replacement in patches:
+    if marker in text:
+        continue
+    if anchor not in text:
+        sys.exit("Retro Library plugin layout changed, patch not applied: " + marker)
+    text = text.replace(anchor, replacement, 1)
+    changed = True
+if changed:
+    shutil.copyfile(path, path + ".orig")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+PY
 fi
 
 python3 "${backend}/api.py" rl_init
