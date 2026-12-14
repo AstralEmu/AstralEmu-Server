@@ -31,7 +31,7 @@ games, saves and BIOS files between RomM and the emulators.
 
 | Service | Address |
 | --- | --- |
-| RomM | `http://<host>:8080` (`ROMM_PORT`) |
+| RomM | `http://<host>:8090` (`ROMM_PORT`, never 8080: Steam uses it on the host network for Decky Loader) |
 | Streamed emulators (webstation) | Same origin as RomM, path `/streaming/` (reverse proxy) |
 | Steam desktop (SHUI web UI) | `https://<host>:8483` (self-signed certificate) |
 | Sunshine (Moonlight) | `https://<host>:47990` |
