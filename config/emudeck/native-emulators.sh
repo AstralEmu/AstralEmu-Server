@@ -32,20 +32,23 @@ as_user() { runuser -u "${user}" -- "$@"; }
 
 install -d -o "${user}" -g "${user}" -m 755 "${apps}" "${marker_dir}"
 
-if [ ! -x "${apps}/RetroArch/retroarch" ] || \
+if [ ! -x "${apps}/RetroArch.AppImage" ] || \
    [ "$(cat "${marker_dir}/retroarch.version" 2>/dev/null)" != "${retroarch_version}" ]; then
     log "installing RetroArch ${retroarch_version}"
     tmp=$(mktemp -d)
     trap 'rm -rf "${tmp}"' EXIT
     curl -fsSL --retry 3 -o "${tmp}/RetroArch.7z" "${retroarch_url}"
     # The archive is the release artifact; refuse to unpack anything 7z cannot
-    # verify rather than leave a half installation behind.
+    # verify rather than leave a half installation behind. Upstream packs an
+    # AppImage inside it (checked at 1.22.2).
     7z t "${tmp}/RetroArch.7z" >/dev/null
     7z x -y -o"${tmp}/out" "${tmp}/RetroArch.7z" >/dev/null
-    [ -x "${tmp}/out/retroarch" ]
-    rm -rf "${apps}/RetroArch"
-    cp -a "${tmp}/out" "${apps}/RetroArch"
-    chown -R "${user}:${user}" "${apps}/RetroArch"
+    appimage=$(find "${tmp}/out" -maxdepth 2 -name '*.AppImage' -type f | head -1)
+    if [ -z "${appimage}" ] || ! grep -q ELF < <(head -c 4 "${appimage}"); then
+        echo "native-emulators: no AppImage in ${retroarch_url}" >&2
+        exit 1
+    fi
+    install -o "${user}" -g "${user}" -m 755 "${appimage}" "${apps}/RetroArch.AppImage"
     printf '%s\n' "${retroarch_version}" >"${marker_dir}/retroarch.version"
 fi
 
@@ -86,12 +89,16 @@ appid=${1:-}
 home=${HOME:-/home/steamheadless}
 case "${appid}" in
     org.libretro.RetroArch)
-        if [ -x "${home}/Applications/RetroArch/retroarch" ]; then
+        app="${home}/Applications/RetroArch.AppImage"
+        if [ -x "${app}" ]; then
+            # EmuDeck keeps RetroArch's settings and cores in the Flatpak dir;
+            # the native build reads them through that config file.
             cfg="${home}/.var/app/org.libretro.RetroArch/config/retroarch/retroarch.cfg"
+            export APPIMAGE_EXTRACT_AND_RUN=1
             if [ -f "${cfg}" ]; then
-                exec "${home}/Applications/RetroArch/retroarch" -c "${cfg}" "$@"
+                exec "${app}" -c "${cfg}" "$@"
             fi
-            exec "${home}/Applications/RetroArch/retroarch" "$@"
+            exec "${app}" "$@"
         fi
         ;;
     org.DolphinEmu.dolphin-emu)
