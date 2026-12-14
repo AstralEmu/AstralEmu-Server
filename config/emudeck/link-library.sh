@@ -60,13 +60,15 @@ need_remount() {
 }
 
 remount_view() {
-    local lower="$1" upper="$2" dir="$3"
+    local lower="$1" upper="$2" dir="$3" users
     if mountpoint -q "${dir}"; then
         need_remount "${upper}" "${dir}" || return 0
-        users="$(pgrep -f -- "${dir}/" || true)"
-        if [[ -n "${users}" ]] && grep -qvx -e "$$" -e "${PPID}" <<<"${users}"; then
-            echo "an emulator is running: ${dir} is left mounted until the next run" >&2
-            return 0
+        # pgrep exits 1 when no process matches, which is the normal case here.
+        if users="$(pgrep -f -- "${dir}/")"; then
+            if grep -qvx -e "$$" -e "${PPID}" <<<"${users}"; then
+                echo "an emulator is running: ${dir} is left mounted until the next run" >&2
+                return 0
+            fi
         fi
         # An earlier run can have stacked two overlays on the same directory, so
         # unmount until the view is gone; a file just closed keeps it busy for a
