@@ -193,6 +193,9 @@ services:
       EMUDECK_EMULATORS: ${EMUDECK_EMULATORS:-}
       ROMM_ROMS_DIR: ${ROMM_ROMS_DIR:-/home/steamheadless/Emulation/romm}
       DECKY_PLUGIN_URLS: ${DECKY_PLUGIN_URLS:-}
+      # desktop: Plasma desktop. gaming: gamescope with Big Picture, the
+      # SteamOS-like session (Moonlight opens it fullscreen, Decky works there).
+      STEAM_HEADLESS_SESSION_MODE: ${STEAM_SESSION_MODE:-desktop}
     devices:
       - /dev/fuse
       - /dev/uinput
