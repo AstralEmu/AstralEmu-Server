@@ -1,0 +1,12 @@
+# Refreshes, without a reboot: the EmuDeck overlay of the RomM library (new games
+# appear, update/ and dlc/ folders stay hidden in this view only) and the Retro
+# Library game list the plugin reads. Root for the mounts; the game list is
+# rebuilt as the session user because it writes in that user's home.
+[Unit]
+Description=Refresh the EmuDeck view of the RomM library and the Retro Library game list
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/run/steam-headless/environment
+ExecStart=+/usr/local/bin/romm-library-link
+ExecStart=+su -s /bin/bash steamheadless -c 'HOME=/home/steamheadless /usr/local/bin/retro-library'

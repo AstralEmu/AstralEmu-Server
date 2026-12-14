@@ -232,6 +232,11 @@ services:
       # One-shot, idempotent EmuDeck + Decky Loader provisioning (see README).
       - ${STEAM_DROPIN_DIR:-./config/systemd}/emudeck-provision.service:/etc/systemd/system/emudeck-provision.service:ro
       - ${STEAM_DROPIN_DIR:-./config/systemd}/emudeck-provision.conf:/etc/systemd/system/multi-user.target.d/50-emudeck-provision.conf:ro
+      # Hourly refresh of the library view and of the Retro Library game
+      # list, no reboot needed.
+      - ${STEAM_DROPIN_DIR:-./config/systemd}/romm-library-refresh.service:/etc/systemd/system/romm-library-refresh.service:ro
+      - ${STEAM_DROPIN_DIR:-./config/systemd}/romm-library-refresh.timer:/etc/systemd/system/romm-library-refresh.timer:ro
+      - ${STEAM_DROPIN_DIR:-./config/systemd}/romm-library-refresh.conf:/etc/systemd/system/timers.target.wants/romm-library-refresh.timer.d/50-enable.conf:ro
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/provision.sh:/usr/local/bin/emudeck-provision:ro
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/decky.sh:/usr/local/bin/decky-provision:ro
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/link-library.sh:/usr/local/bin/romm-library-link:ro
