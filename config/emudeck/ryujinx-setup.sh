@@ -32,8 +32,12 @@ firmware="$(find "${source_dir}" -type f -iname 'firmware*.zip' -print | sort -V
 [[ -n "${firmware}" ]] || exit 0
 
 stamp="${firmware##*/}:$(stat -c %s "${firmware}")"
-if [[ "$(cat "${stamp_file}" 2>/dev/null || true)" == "${stamp}" ]] \
-    && [[ -n "$(find "${registered}" -mindepth 1 -print -quit 2>/dev/null)" ]]; then
+installed=""
+if [[ -f "${stamp_file}" ]]; then
+    installed="$(<"${stamp_file}")"
+fi
+if [[ "${installed}" == "${stamp}" ]] && [[ -d "${registered}" ]] \
+    && [[ -n "$(find "${registered}" -mindepth 1 -print -quit)" ]]; then
     exit 0
 fi
 
