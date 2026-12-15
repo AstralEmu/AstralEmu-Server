@@ -209,6 +209,23 @@ case ":${LD_LIBRARY_PATH:-}:" in
     *) LD_LIBRARY_PATH="${HOME}/.local/share/astralemu/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" ;;
 esac
 export LD_LIBRARY_PATH
+# Steam starts every game inside its runtime container (Steam Runtime 3, no Qt
+# platform plugins, old harfbuzz/freetype: Azahar, Dolphin and melonDS die on
+# missing symbols there). The emulators are built for a normal desktop, so the
+# EmuDeck launchers are re-run on the host side of that container through
+# Steam's own launch client; the game stays a child of Steam's session.
+case "${container:-}:${0}" in
+    pressure-vessel:*/Emulation/tools/launchers/*.sh)
+        client=${HOME}/.local/share/Steam/steamrt64/pv-runtime/steam-runtime-steamrt/bin/steam-runtime-launch-client
+        if [ -x "${client}" ]; then
+            exec "${client}" --host --directory="${HOME}" \
+                --pass-env=HOME --pass-env=DISPLAY --pass-env=WAYLAND_DISPLAY \
+                --pass-env=XDG_RUNTIME_DIR --pass-env=DBUS_SESSION_BUS_ADDRESS \
+                --pass-env=APPIMAGE_EXTRACT_AND_RUN --pass-env-matching='Steam*' \
+                -- "${0}" "$@"
+        fi
+        ;;
+esac
 ENV
 chown "${user}:${user}" "${marker_dir}/launch-env.sh"
 log "launcher environment installed in ${marker_dir}"
