@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Give the Retro Library the names and covers RomM already scraped.
+
+The plugin titles every game from its file name, so a non-canonical file
+("Pokemon Meraude.gba") is titled that way and its artwork never matches.
+RomM holds the scraped name for the same file. This step reads RomM's API
+(read-only token) and, in the plugin's own game list, replaces the displayed
+title with RomM's name and downloads the cover for games that have none.
+No file in the library is renamed, moved or removed.
+"""
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+# The cover CDN answers 200 to a browser or client user agent and 403 without one.
+UA = "Mozilla/5.0 (compatible; astralemu-retro-library)"
+
+HOME = Path(os.environ.get("HOME", "/home/steamheadless"))
+STORE = HOME / "Emulation" / "storage" / "retrolibrary"
+GAMES = STORE / "cache" / "roms_games.json"
+ART = STORE / "artwork"
+
+
+def log(msg):
+    print(f"retro-library-names: {msg}", flush=True)
+
+
+def token():
+    tok = os.environ.get("ROMM_API_TOKEN", "").strip()
+    if tok:
+        return tok
+    f = Path(os.environ.get("ROMM_API_TOKEN_FILE", "~/.config/astralemu/romm-token")).expanduser()
+    return f.read_text().strip() if f.is_file() else ""
+
+
+def api(base, tok, path):
+    req = urllib.request.Request(base + path)
+    req.add_header("Authorization", "Bearer " + tok)
+    req.add_header("Accept", "application/json")
+    req.add_header("User-Agent", UA)
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.load(r)
+
+
+def roms(base, tok):
+    out, offset, size = [], 0, 500
+    while True:
+        page = api(base, tok, f"/api/roms?limit={size}&offset={offset}")
+        items = page.get("items", [])
+        out += items
+        if len(items) < size:
+            return out
+        offset += size
+
+
+def index(roms_list):
+    """Match on the file name, which both sides share.
+
+    RomM names its platform folders its own way ("roms/3ds") while the view
+    uses EmuDeck's short names ("n3ds"), so the path cannot be the key. A file
+    name that appears more than once is kept only when all of its owners agree
+    on the title, so a game is never titled after a namesake in another system.
+    """
+    out = {}
+    for rom in roms_list:
+        name = rom.get("fs_name") or ""
+        if name:
+            out.setdefault(name, []).append(rom)
+    return {k: v[0] for k, v in out.items()
+            if len({(r.get("name") or "") for r in v}) == 1}
+
+
+def main():
+    if not GAMES.is_file():
+        log(f"{GAMES} missing: the plugin has not built its list yet")
+        return 0
+    tok = token()
+    base = os.environ.get("ROMM_API_URL", "http://romm:8080").rstrip("/")
+    if not tok:
+        log("no ROMM_API_TOKEN and no token file: names left as they are")
+        return 0
+    try:
+        catalogue = roms(base, tok)
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        log(f"RomM API unreachable ({e}): names left as they are")
+        return 0
+    by_name = index(catalogue)
+    data = json.loads(GAMES.read_text())
+    renamed = covered = 0
+    for system in data:
+        for game in system.get("games", []):
+            rom = by_name.get(os.path.basename(game.get("filename", "")))
+            if not rom:
+                continue
+            name = (rom.get("name") or "").strip()
+            if name and game.get("og_name") != name:
+                game["og_name"] = name
+                renamed += 1
+            cover = rom.get("url_cover") or ""
+            if not cover:
+                continue
+            target = ART / system["id"] / "media" / "box2dfront" / f"{game['file']}.jpg"
+            if target.is_file():
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            req = urllib.request.Request(cover, headers={"User-Agent": UA})
+            try:
+                with urllib.request.urlopen(req, timeout=60) as r, open(target, "wb") as f:
+                    f.write(r.read())
+                covered += 1
+            except (urllib.error.URLError, OSError) as e:
+                log(f"cover not fetched for {game.get('og_name')}: {e}")
+    tmp = GAMES.with_suffix(".json.new")
+    tmp.write_text(json.dumps(data, indent=4))
+    os.replace(tmp, GAMES)
+    log(f"{renamed} titles set from RomM, {covered} covers added")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

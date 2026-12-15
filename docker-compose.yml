@@ -208,6 +208,11 @@ services:
       # gaming: gamescope with Big Picture, the SteamOS-like session
       # (Moonlight opens it fullscreen, Decky works there). desktop: Plasma.
       STEAM_HEADLESS_SESSION_MODE: ${STEAM_SESSION_MODE:-gaming}
+      # Read-only RomM credentials: the refresh unit then titles every game
+      # with RomM's scraped name and fetches the covers it has. Both empty
+      # means the plugin keeps naming games from their file names.
+      ROMM_API_URL: ${ROMM_API_URL:-http://romm:8080}
+      ROMM_API_TOKEN: ${ROMM_API_TOKEN:-}
     devices:
       - /dev/fuse
       - /dev/uinput

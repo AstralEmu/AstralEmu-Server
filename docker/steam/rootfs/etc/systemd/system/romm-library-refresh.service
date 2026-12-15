@@ -11,3 +11,5 @@ EnvironmentFile=-/run/steam-headless/environment
 Environment=HOME=/home/steamheadless
 ExecStart=+/usr/local/bin/romm-library-link
 ExecStart=+su -s /bin/bash steamheadless -c 'HOME=/home/steamheadless /usr/local/bin/retro-library'
+# Titles and covers from RomM's own metadata; skipped when no API token is set.
+ExecStartPost=+su -s /bin/bash steamheadless -c 'HOME=/home/steamheadless /usr/local/bin/retro-library-names'
