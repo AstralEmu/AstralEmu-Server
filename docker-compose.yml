@@ -121,9 +121,11 @@ services:
         /home-dir/Emulation/saves &&
         chown ${PUID:-1000}:${PGID:-1000} /home-dir /home-dir/Emulation
         /home-dir/Emulation/roms /home-dir/Emulation/bios
-        /home-dir/Emulation/saves
+        /home-dir/Emulation/saves &&
+        mkdir -p /moonlight-dir && chown 999:999 /moonlight-dir
     volumes:
       - ${STEAM_HOME_DIR:-./data/steam/home}:/home-dir
+      - ${MOONLIGHT_DATA_DIR:-./data/moonlight}:/moonlight-dir
 
   # Steam + EmuDeck desktop with NVIDIA acceleration, streamed with
   # Sunshine/Moonlight or the noVNC web UI (josh5/steam-headless).
@@ -242,8 +244,54 @@ services:
       - ${ROMM_LIBRARY_DIR:-./data/library}/bios:/home/steamheadless/Emulation/bios
       - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/.X11-unix:/tmp/.X11-unix
       - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/pulse:/tmp/pulse
+      # Game file -> Steam app id, written by astralemu-shortcuts and served
+      # by the front door for the "Open in Steam" button.
+      - astralemu-shared:/var/lib/astralemu
 
+  # The WebRTC Moonlight bridge: Sunshine keeps encoding on the GPU, this
+  # service only re-packetises what Sunshine produced and the browser decodes
+  # it with WebCodecs. No GPU device, no privileged flag, no /dev/input.
+  moonlight:
+    image: ${MOONLIGHT_IMAGE:-mrcreativ3001/moonlight-web-stream:latest}
+    restart: unless-stopped
+    environment:
+      BIND_ADDRESS: 0.0.0.0:8080
+      # Served under the same path by the front door.
+      PATH_PREFIX: /steam/
+      WEBRTC_PORT_RANGE: ${MOONLIGHT_PORT_RANGE:-40000:40100}
+      # The address browsers must reach for the media: the host's LAN/Internet
+      # address, or a DNS name. Empty keeps the default ICE servers only.
+      WEBRTC_NAT_1TO1_HOST: ${MOONLIGHT_PUBLIC_HOST:-}
+      LOG_LEVEL: ${MOONLIGHT_LOG_LEVEL:-INFO}
+    volumes:
+      # Accounts, hosts and pairing state. The image runs as uid 999:
+      # steam-init sets the owner before this service starts.
+      - ${MOONLIGHT_DATA_DIR:-./data/moonlight}:/moonlight-web/server
+    ports:
+      # The WebRTC media path: the range must match WEBRTC_PORT_RANGE.
+      - "${MOONLIGHT_PORT_RANGE_PUBLISH:-40000-40100:40000-40100}/udp"
+
+  # The front door: RomM and /steam/ on one origin, so any reverse proxy in
+  # front of it (Traefik or other) only publishes this one port/path.
+  nginx:
+    image: ${ASTRALEMU_NGINX_IMAGE:-astralemu/nginx:local}
+    build:
+      context: "${STEAM_BUILD_CONTEXT:-https://github.com/AstralEmu/\
+        romm-gaming-stack.git#main:docker/nginx}"
+      args:
+        NGINX_BASE_IMAGE: ${NGINX_BASE_IMAGE:-nginx:alpine}
+    restart: unless-stopped
+    depends_on:
+      - romm
+      - moonlight
+    volumes:
+      # Written by astralemu-shortcuts in the steam service: game file ->
+      # app id, so the game page can offer "Open in Steam".
+      - astralemu-shared:/usr/share/astralemu:ro
+    ports:
+      - "${ASTRALEMU_HTTP_PORT:-8081}:8081"
 volumes:
   romm-db-data:
   romm-resources:
   romm-redis-data:
+  astralemu-shared:

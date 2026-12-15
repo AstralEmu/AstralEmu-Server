@@ -1,0 +1,101 @@
+// "Open in Steam": a button on a RomM game page that starts that game on the
+// streaming box. It is served by the nginx of this stack, appended to RomM's
+// own HTML by a sub_filter, so RomM itself is never modified.
+//
+// The mapping game file -> Steam app id is written by astralemu-shortcuts from
+// Steam's own shortcut file (see /_astralemu/steam-map.json). Nothing here
+// calls Steam directly: the browser opens a steam:// URL, which the desktop
+// session of the streaming box receives when it is the same machine (the
+// streamed desktop) or the owner's own machine when it runs Steam.
+(function () {
+    "use strict";
+
+    var MAP_URL = "/_astralemu/steam-map.json";
+    var mapPromise = null;
+
+    function loadMap() {
+        if (!mapPromise) {
+            mapPromise = fetch(MAP_URL, { credentials: "same-origin" })
+                .then(function (response) { return response.ok ? response.json() : {}; })
+                .catch(function () { return {}; });
+        }
+        return mapPromise;
+    }
+
+    function currentRomId() {
+        var match = window.location.pathname.match(/^\/rom\/(\d+)/);
+        return match ? match[1] : null;
+    }
+
+    function appIdFor(rom, map) {
+        var platform = (rom.platform_fs_slug || rom.platform_slug || "").toLowerCase();
+        var fsName = rom.fs_name || "";
+        var base = fsName.replace(/\/+$/, "").split("/").pop();
+        var candidates = [platform + "/" + base, base, String(rom.id)];
+        for (var i = 0; i < candidates.length; i += 1) {
+            if (map[candidates[i]] !== undefined) {
+                return map[candidates[i]];
+            }
+        }
+        return null;
+    }
+
+    function button(appId) {
+        var link = document.createElement("a");
+        link.href = "steam://rungameid/" + appId;
+        link.textContent = "Open in Steam";
+        link.setAttribute("data-astralemu-steam", String(appId));
+        link.style.cssText = [
+            "position:fixed", "right:24px", "bottom:24px", "z-index:2147483000",
+            "padding:14px 22px", "border-radius:10px", "font:600 16px/1 system-ui,sans-serif",
+            "color:#0b0f14", "background:#7ee787", "text-decoration:none",
+            "box-shadow:0 6px 24px rgba(0,0,0,.35)"
+        ].join(";");
+        return link;
+    }
+
+    function refresh() {
+        var romId = currentRomId();
+        var existing = document.querySelector("[data-astralemu-steam]");
+        if (!romId) {
+            if (existing) { existing.remove(); }
+            return;
+        }
+        if (existing && existing.dataset.astralemuRom === romId) { return; }
+        var sameRom = existing && existing.dataset.astralemuRom === romId;
+        if (existing) { existing.remove(); }
+        if (sameRom) { return; }
+        Promise.all([
+            loadMap(),
+            fetch("/api/roms/" + romId, { credentials: "same-origin" }).then(function (r) {
+                return r.ok ? r.json() : null;
+            })
+        ]).then(function (values) {
+            var map = values[0], rom = values[1];
+            if (!rom) { return; }
+            var appId = appIdFor(rom, map);
+            if (!appId) { return; }
+            var element = button(appId);
+            element.dataset.astralemuRom = romId;
+            document.body.appendChild(element);
+        }).catch(function () { /* a missing map hides the button, nothing else */ });
+    }
+
+    // RomM is a single-page app: the URL changes without a page reload.
+    function watch() {
+        refresh();
+        var last = window.location.pathname;
+        setInterval(function () {
+            if (window.location.pathname !== last) {
+                last = window.location.pathname;
+                refresh();
+            }
+        }, 500);
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", watch);
+    } else {
+        watch();
+    }
+})();

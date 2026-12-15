@@ -15,6 +15,7 @@ while Steam does (the unit runs it before Steam starts).
 import glob
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -122,6 +123,36 @@ def shortcut_id(exe, name):
     return zlib.crc32((exe + name).encode("utf-8")) | 0x80000000
 
 
+def write_map_file(profiles, path):
+    """game file -> Steam app id, so a web page can offer to start that game."""
+    mapping = {}
+    for profile in profiles:
+        try:
+            _data, root = read_shortcuts(profile)
+        except (OSError, VdfError) as error:
+            print("astralemu-shortcuts: %s unreadable for the map (%s)" % (profile, error),
+                  file=sys.stderr)
+            continue
+        for _kind, _name, entry in root:
+            fields = {f[1]: f[2] for f in entry}
+            appid = fields.get("appid")
+            options = fields.get("LaunchOptions", "")
+            match = re.match(r"^\s*(\S+)\s+'([^']+)'", options)
+            if appid is None or not match:
+                continue
+            system, game = match.group(1), match.group(2)
+            base = os.path.basename(game.rstrip("/"))
+            mapping["%s/%s" % (system, base)] = appid
+            mapping.setdefault(base, appid)
+    if not mapping:
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(mapping, handle, indent=1, sort_keys=True)
+    os.replace(tmp, path)
+
+
 def main():
     if subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "steam"],
                       capture_output=True).returncode == 0:
@@ -196,6 +227,10 @@ def main():
             write_shortcuts(profile, root)
     if added:
         print("astralemu-shortcuts: %d shortcuts added" % added)
+    # Written last, from the file as it now stands: a removed shortcut leaves
+    # the map too, and a shortcut added above is in it on the same run.
+    write_map_file(profiles, os.environ.get("ASTRALEMU_MAP",
+                                      "/var/lib/astralemu/steam-map.json"))
     return 0
 
 
