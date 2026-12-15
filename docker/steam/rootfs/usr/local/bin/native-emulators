@@ -29,6 +29,11 @@ melonds_version=${MELONDS_VERSION:-1.1}
 ppsspp_version=${PPSSPP_VERSION:-2.0}
 cemu_version=${CEMU_VERSION:-2.6}
 cemu_url="https://github.com/cemu-project/Cemu/releases/download/v${cemu_version}/Cemu-${cemu_version}-x86_64.AppImage"
+# Second Switch emulator: the rules table can send a game that fails on
+# Ryujinx here. Official home is git.eden-emu.dev (not GitHub); the PGO build
+# is the one upstream recommends.
+eden_version=${EDEN_VERSION:-0.2.1}
+eden_url="https://stable.eden-emu.dev/v${eden_version}/Eden-Linux-v${eden_version}-amd64-clang-pgo.AppImage"
 melonds_url="https://melonds.kuribo64.net/downloads/melonDS-${melonds_version}-appimage-x86_64.zip"
 ppsspp_url="https://github.com/hrydgard/ppsspp/releases/download/v${ppsspp_version}/PPSSPP-v${ppsspp_version}-anylinux-x86_64.AppImage"
 
@@ -129,6 +134,20 @@ if [ ! -x "${apps}/Cemu.AppImage" ] || \
     printf '%s\n' "${cemu_version}" >"${marker_dir}/cemu.version"
 fi
 
+if [ ! -x "${apps}/Eden.AppImage" ] || \
+   [ "$(cat "${marker_dir}/eden.version" 2>/dev/null)" != "${eden_version}" ]; then
+    log "installing Eden ${eden_version}"
+    tmp=$(mktemp -d)
+    curl -fsSL --retry 3 -o "${tmp}/eden.AppImage" "${eden_url}"
+    if ! grep -q ELF < <(head -c 4 "${tmp}/eden.AppImage"); then
+        echo "native-emulators: ${eden_url} is not an ELF binary" >&2
+        exit 1
+    fi
+    install -o "${user}" -g "${user}" -m 755 "${tmp}/eden.AppImage" "${apps}/Eden.AppImage"
+    rm -rf "${tmp}"
+    printf '%s\n' "${eden_version}" >"${marker_dir}/eden.version"
+fi
+
 # The shim. Kept small and literal so anyone reading the emulator launcher sees
 # where the call really goes.
 shim="${1:-/usr/local/bin/flatpak}"
@@ -177,6 +196,18 @@ case "${appid}" in
         ;;
     net.kuribo64.melonDS)
         if [ -x "${home}/Applications/melonDS.AppImage" ]; then
+            # melonDS reads its settings from $XDG_CONFIG_HOME/melonDS
+            # (src/frontend/qt_sdl/main.cpp pathInit, through QStandardPaths'
+            # ConfigLocation, which is XDG_CONFIG_HOME when set). EmuDeck
+            # configured the Flatpak, so its melonDS.toml with the BIOS, save
+            # and savestate paths lives there: point the native build at the
+            # same directory, or it would start from defaults and write saves
+            # beside the ROMs. No such directory (EmuDeck never configured
+            # it) means the native defaults stay.
+            melonds_config="${home}/.var/app/net.kuribo64.melonDS/config"
+            if [ -d "${melonds_config}" ]; then
+                export XDG_CONFIG_HOME="${melonds_config}"
+            fi
             # The AppImage ships no Wayland Qt plugin: go through Xwayland.
             QT_QPA_PLATFORM=xcb APPIMAGE_EXTRACT_AND_RUN=1 exec "${home}/Applications/melonDS.AppImage" "$@"
         fi
@@ -188,6 +219,15 @@ case "${appid}" in
         ;;
     org.ppsspp.PPSSPP)
         if [ -x "${home}/Applications/PPSSPP.AppImage" ]; then
+            # PPSSPP keeps its settings and memstick in
+            # $XDG_CONFIG_HOME/ppsspp (Core/Util/PathUtil.cpp,
+            # GetDefaultDesktopMemStickDirectory). EmuDeck configured the
+            # Flatpak, so its ppsspp.ini and the save links under the memstick
+            # are there: use that directory when it exists.
+            ppsspp_config="${home}/.var/app/org.ppsspp.PPSSPP/config"
+            if [ -d "${ppsspp_config}" ]; then
+                export XDG_CONFIG_HOME="${ppsspp_config}"
+            fi
             APPIMAGE_EXTRACT_AND_RUN=1 exec "${home}/Applications/PPSSPP.AppImage" "$@"
         fi
         ;;
@@ -211,6 +251,10 @@ log "shim installed at ${shim}"
 # system.conf.d) puts it first on the PATH of every launcher script.
 install -d -o "${user}" -g "${user}" -m 755 "${marker_dir}/bin"
 install -o "${user}" -g "${user}" -m 755 "${shim}" "${marker_dir}/bin/flatpak"
+# Same reason for the emulator rules and their dispatcher: an absolute path
+# under /usr/local or /etc does not exist inside Steam's runtime container.
+install -o "${user}" -g "${user}" -m 755 /usr/local/bin/astralemu-launch "${marker_dir}/bin/astralemu-launch"
+install -o "${user}" -g "${user}" -m 644 /etc/astralemu/emulators.conf "${marker_dir}/emulators.conf"
 # The runtime container also lacks libjack, which the RetroArch AppImage links
 # against ("libjack.so.0: cannot open shared object file", proven in that
 # container). The Flatpak runtimes EmuDeck already downloaded carry one; it is

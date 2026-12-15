@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Start a game with the emulator the rules choose.
+#
+# The Retro Library launches every game of a console with the single launcher
+# its game list names, while several emulators exist per console and a game
+# that fails on one may run on another. The game list therefore points here:
+# the rules table (/etc/astralemu/emulators.conf, plus a user file) gives the
+# candidates per console, most preferred first, and the first one installed
+# starts the game. Steam runs games inside its runtime container, whose
+# libraries are too old for several emulators, so the command is sent back to
+# the host side with Steam own launch client, as the Emulation launchers do.
+set -euo pipefail
+
+system=${1:?usage: astralemu-launch <system> <rom>}
+rom=${2:?usage: astralemu-launch <system> <rom>}
+name=$(basename -- "$rom")
+
+launchers=${HOME}/Emulation/tools/launchers
+apps=${HOME}/Applications
+cores=${HOME}/.var/app/org.libretro.RetroArch/config/retroarch/cores
+# The rules live in the session home too: inside Steam's runtime container
+# /etc is that container's own, so only the home copy is always visible.
+rules_dir=${HOME}/.local/share/astralemu
+
+expand() {
+    local out=$1
+    out=${out//\{launchers\}/$launchers}
+    out=${out//\{apps\}/$apps}
+    out=${out//\{cores\}/$cores}
+    out=${out//\{rom\}/$rom}
+    printf %s "$out"
+}
+
+pick() {
+    local file s pattern template cmd
+    for file in "$rules_dir/emulators.local.conf" "$rules_dir/emulators.conf" /etc/astralemu/emulators.conf; do
+        [ -r "$file" ] || continue
+        while IFS=$'\t' read -r s pattern template || [ -n "$s" ]; do
+            case "$s" in ""|"#"*) continue ;; esac
+            [ "$s" = "$system" ] || continue
+            # shellcheck disable=SC2254  # the pattern column is a glob on purpose
+            case "$name" in $pattern) ;; *) continue ;; esac
+            cmd=$(expand "$template")
+            [ -x "${cmd%% *}" ] && { printf %s "$cmd"; return 0; }
+        done <"$file"
+    done
+    return 1
+}
+
+cmd=$(pick) || { echo "astralemu-launch: no emulator for ${system} (${name})" >&2; exit 1; }
+
+client=${HOME}/.local/share/Steam/steamrt64/pv-runtime/steam-runtime-steamrt/bin/steam-runtime-launch-client
+if [ "${container:-}" = pressure-vessel ] && [ -x "$client" ]; then
+    exec "$client" --host --directory="$HOME" \
+        --pass-env=HOME --pass-env=DISPLAY --pass-env=WAYLAND_DISPLAY \
+        --pass-env=XDG_RUNTIME_DIR --pass-env=DBUS_SESSION_BUS_ADDRESS \
+        --pass-env=APPIMAGE_EXTRACT_AND_RUN --pass-env-matching=Steam* \
+        -- sh -c "$cmd"
+fi
+exec sh -c "$cmd"
