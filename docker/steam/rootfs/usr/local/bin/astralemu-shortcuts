@@ -108,6 +108,23 @@ def known_systems():
         return set()
 
 
+def rules_systems():
+    """Systems a launch rule knows: only those can actually start a game."""
+    systems = set()
+    for path in (os.path.join(HOME, ".local/share/astralemu/emulators.local.conf"),
+                 os.path.join(HOME, ".local/share/astralemu/emulators.conf"),
+                 "/etc/astralemu/emulators.conf"):
+        try:
+            with open(path, encoding="utf-8") as handle:
+                for line in handle:
+                    if line.startswith("#") or "\t" not in line:
+                        continue
+                    systems.add(line.split("\t", 1)[0].strip())
+        except OSError:
+            continue
+    return systems
+
+
 def game_files(system):
     found = []
     for base, dirs, files in os.walk(os.path.join(ROMS, system)):
@@ -164,10 +181,11 @@ def main():
         print("astralemu-shortcuts: no Steam profile yet", file=sys.stderr)
         return 0
     known = known_systems()
+    ruled = rules_systems()
     wanted = []
-    if known and os.path.isdir(ROMS):
+    if known and ruled and os.path.isdir(ROMS):
         for system in sorted(os.listdir(ROMS)):
-            if system in known or system in SKIP_DIRS or system.startswith("."):
+            if system in known or system not in ruled or system in SKIP_DIRS or system.startswith("."):
                 continue
             if not os.path.isdir(os.path.join(ROMS, system)):
                 continue
