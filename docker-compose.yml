@@ -128,7 +128,15 @@ services:
   # Steam + EmuDeck desktop with NVIDIA acceleration, streamed with
   # Sunshine/Moonlight or the noVNC web UI (josh5/steam-headless).
   steam-headless:
-    image: ${STEAM_IMAGE:-josh5/steam-headless:latest}
+    # The base image plus the provisioning files, built from this repository
+    # by the same command that starts the stack (the context is fetched from
+    # git: no file has to be copied next to the compose file).
+    image: ${STEAM_IMAGE:-astralemu/steam-headless:local}
+    build:
+      context: "${STEAM_BUILD_CONTEXT:-https://github.com/AstralEmu/\
+        romm-gaming-stack.git#main:docker/steam}"
+      args:
+        STEAM_BASE_IMAGE: ${STEAM_BASE_IMAGE:-josh5/steam-headless:latest}
     # The image boots systemd inside the container. Docker ignores this
     # extension key; compose2bootc turns it into Quadlet Systemd=always
     # (podman needs --systemd=always for /sbin/init to boot).
@@ -192,14 +200,14 @@ services:
       ENABLE_EVDEV_INPUTS: "true"
       NVIDIA_DRIVER_CAPABILITIES: all
       NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
-      # Read by config/emudeck/*.sh through /run/steam-headless/environment;
-      # empty means the script defaults.
+      # Read by the provisioning scripts (docker/steam) through
+      # /run/steam-headless/environment; empty means the script defaults.
       EMUDECK_EMULATORS: ${EMUDECK_EMULATORS:-}
       ROMM_ROMS_DIR: ${ROMM_ROMS_DIR:-/home/steamheadless/Emulation/romm}
       DECKY_PLUGIN_URLS: ${DECKY_PLUGIN_URLS:-}
-      # desktop: Plasma desktop. gaming: gamescope with Big Picture, the
-      # SteamOS-like session (Moonlight opens it fullscreen, Decky works there).
-      STEAM_HEADLESS_SESSION_MODE: ${STEAM_SESSION_MODE:-desktop}
+      # gaming: gamescope with Big Picture, the SteamOS-like session
+      # (Moonlight opens it fullscreen, Decky works there). desktop: Plasma.
+      STEAM_HEADLESS_SESSION_MODE: ${STEAM_SESSION_MODE:-gaming}
     devices:
       - /dev/fuse
       - /dev/uinput
@@ -228,33 +236,6 @@ services:
       - ${ROMM_LIBRARY_DIR:-./data/library}/bios:/home/steamheadless/Emulation/bios
       - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/.X11-unix:/tmp/.X11-unix
       - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/pulse:/tmp/pulse
-      # Optional drop-ins: keyboard layout (XKB_DEFAULT_LAYOUT) and the WebRTC
-      # public address. Both are read by systemd units inside the container.
-      - ${STEAM_DROPIN_DIR:-./config/systemd}/00-xkb-layout.conf:/etc/systemd/system/service.d/00-xkb-layout.conf:ro
-      - ${STEAM_DROPIN_DIR:-./config/systemd}/input-tmpfs.service:/etc/systemd/system/input-tmpfs.service:ro
-      - ${STEAM_DROPIN_DIR:-./config/systemd}/shinputd-input-tmpfs.conf:/etc/systemd/system/steam-headless-shinputd.service.d/30-input-tmpfs.conf:ro
-      # One-shot, idempotent EmuDeck + Decky Loader provisioning (see README).
-      # EmuDeck installs its emulators as AppImages, and an AppImage cannot
-      # mount itself here (fusermount has no setuid bit). A container
-      # environment variable does not reach the services of the systemd inside
-      # it, so the extract-and-run default is set on that systemd manager.
-      - ${STEAM_DROPIN_DIR:-./config/systemd}/50-appimage-extract.conf:/etc/systemd/system.conf.d/50-appimage-extract.conf:ro
-      - ${STEAM_DROPIN_DIR:-./config/systemd}/emudeck-provision.service:/etc/systemd/system/emudeck-provision.service:ro
-      - ${STEAM_DROPIN_DIR:-./config/systemd}/emudeck-provision.conf:/etc/systemd/system/multi-user.target.d/50-emudeck-provision.conf:ro
-      # Hourly refresh of the library view and of the Retro Library game
-      # list, no reboot needed.
-      - ${STEAM_DROPIN_DIR:-./config/systemd}/romm-library-refresh.service:/etc/systemd/system/romm-library-refresh.service:ro
-      - ${STEAM_DROPIN_DIR:-./config/systemd}/romm-library-refresh.timer:/etc/systemd/system/romm-library-refresh.timer:ro
-      - ${STEAM_DROPIN_DIR:-./config/systemd}/romm-library-refresh.conf:/etc/systemd/system/timers.target.d/50-romm-library-refresh.conf:ro
-      - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/provision.sh:/usr/local/bin/emudeck-provision:ro
-      - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/decky.sh:/usr/local/bin/decky-provision:ro
-      - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/link-library.sh:/usr/local/bin/romm-library-link:ro
-      - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/retro-library.sh:/usr/local/bin/retro-library:ro
-      - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/sunshine-apps.sh:/usr/local/bin/sunshine-apps:ro
-      - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/ryujinx-setup.sh:/usr/local/bin/ryujinx-setup:ro
-      - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/native-emulators.sh:/usr/local/bin/native-emulators:ro
-      - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/steam-native-shortcuts.sh:/usr/local/bin/steam-native-shortcuts:ro
-      - ${STEAM_DROPIN_DIR:-./config/systemd}/steam-native-shortcuts.conf:/etc/systemd/system/steam-headless-steam.service.d/50-native-shortcuts.conf:ro
 
 volumes:
   romm-db-data:

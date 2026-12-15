@@ -29,6 +29,11 @@ games, saves and BIOS files between RomM and the emulators.
    Compose refuses to start while a required value is empty.
 3. `docker compose up -d`
 
+Portainer: create a stack from the web editor, paste `docker-compose.yml`, put
+the `.env` values in the stack's environment variables and deploy. Nothing else
+has to be copied: the steam-headless image is built from this repository
+(`docker/steam`) by the same deployment, and everything else is pulled.
+
 | Service | Address |
 | --- | --- |
 | RomM | `http://<host>:8090` (`ROMM_PORT`, never 8080: Steam uses it on the host network for Decky Loader) |
@@ -97,7 +102,7 @@ launch for RetroArch, DuckStation, Flycast and PCSX2.
 ## Controllers, keyboard layout, WebRTC
 
 - `/dev/input` is a dedicated, size-limited tmpfs inside the container
-  (`config/systemd/input-tmpfs.service`): `shinputd` creates the virtual
+  (`docker/steam/rootfs/etc/systemd/system/input-tmpfs.service`): `shinputd` creates the virtual
   device nodes there, and the dashboard flags any other mount layout under
   that path as unexpected. The tmpfs must stay mounted without `nodev`, or
   opening the virtual devices fails with `EACCES`.
@@ -111,14 +116,16 @@ launch for RetroArch, DuckStation, Flycast and PCSX2.
   creates in the container. Do not bind `/dev/input` into the container:
   `shinputd` owns that directory and removes every node it did not create, so
   a bind mount there stops it with "device or resource busy".
-- Keyboard layout: mount a drop-in in `/etc/systemd/system/service.d/`, for
-  example `config/systemd/00-xkb-layout.conf` (`XKB_DEFAULT_LAYOUT=fr`).
-- WebRTC: the streamed media is UDP to the container, so the browser must
-  reach a published address. `config/systemd/shui-webrtc.conf` and
-  `shui-webrtc.sh` compute the interface address and pass
-  `-webrtc-public-ip` to the web UI. Mount that drop-in next to the shui unit
-  drop-in directory. From outside the LAN, forward the same UDP port on the
-  router.
+- Keyboard layout and WebRTC address are optional and need a file inside the
+  image, because a container environment variable does not reach the services
+  of the systemd that runs there. `examples/` holds ready drop-ins: copy the
+  ones you want into `docker/steam/rootfs/` (same path as in the container),
+  adjust the layout or interface, and the next build includes them.
+  `00-xkb-layout.conf` goes to `/etc/systemd/system/service.d/`;
+  `shui-webrtc.sh` (to `/usr/local/bin/shui-webrtc`) and `shui-webrtc.conf`
+  (to `/etc/systemd/system/steam-headless-shui.service.d/10-webrtc.conf`)
+  advertise the interface address for WebRTC. From outside the LAN, forward
+  the same UDP port on the router.
 
 RomM expects each ROM folder to be named after its platform slug. If an
 emulator folder uses another name, map it in `config/config.yml`
