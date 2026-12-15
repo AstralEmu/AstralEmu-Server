@@ -161,7 +161,8 @@ case "${appid}" in
         ;;
     net.kuribo64.melonDS)
         if [ -x "${home}/Applications/melonDS.AppImage" ]; then
-            APPIMAGE_EXTRACT_AND_RUN=1 exec "${home}/Applications/melonDS.AppImage" "$@"
+            # The AppImage ships no Wayland Qt plugin: go through Xwayland.
+            QT_QPA_PLATFORM=xcb APPIMAGE_EXTRACT_AND_RUN=1 exec "${home}/Applications/melonDS.AppImage" "$@"
         fi
         ;;
     org.ppsspp.PPSSPP)
