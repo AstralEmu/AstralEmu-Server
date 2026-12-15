@@ -215,7 +215,10 @@ install -o "${user}" -g "${user}" -m 755 "${shim}" "${marker_dir}/bin/flatpak"
 # against ("libjack.so.0: cannot open shared object file", proven in that
 # container). The Flatpak runtimes EmuDeck already downloaded carry one; it is
 # copied to a directory of the shared home and added to the library path.
-jack=$(find "${home}/.local/share/flatpak/runtime" -name 'libjack.so.0.*' -type f 2>/dev/null | head -1)
+# Best effort: a home where flatpak never managed to install anything has no
+# runtime tree at all, so "find" exits non-zero; with pipefail that aborted the
+# whole provisioning after the shim but before launch-env.sh was written.
+jack=$(find "${home}/.local/share/flatpak/runtime" -name 'libjack.so.0.*' -type f 2>/dev/null | head -1 || true)
 if [ -n "${jack}" ]; then
     install -d -o "${user}" -g "${user}" -m 755 "${marker_dir}/lib"
     install -o "${user}" -g "${user}" -m 755 "${jack}" "${marker_dir}/lib/libjack.so.0"
