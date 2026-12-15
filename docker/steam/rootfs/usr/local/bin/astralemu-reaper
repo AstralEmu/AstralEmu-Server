@@ -16,8 +16,13 @@ state=${home}/.local/share/astralemu/running
 
 for record in "$state"/*; do
     [ -f "$record" ] || continue
-    appid=${record##*/}
+    name=${record##*/}
+    appid=${name%%.*}
+    suffix=${name#*.}
     pid=$(cat "$record" 2>/dev/null || true)
+    # The pid in the name must match the pid inside: a half-written record is
+    # ignored, not acted on.
+    [ "$suffix" = "$pid" ] || { [ -z "$pid" ] && rm -f "$record"; continue; }
     if [ -z "$pid" ] || [ ! -d "/proc/${pid}" ]; then
         rm -f "$record"
         continue

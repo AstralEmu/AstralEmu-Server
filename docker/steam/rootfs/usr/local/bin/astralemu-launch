@@ -82,12 +82,13 @@ if [ "${container:-}" = pressure-vessel ] && [ "$where" = host ] && [ -x "$clien
     # Out here Steam cannot stop the game any more, so the launch leaves its
     # pid tagged with the Steam app; astralemu-reaper stops it once the app
     # scope is gone.
+    # One record per launch: <SteamAppId>.<pid>. Two games of the same app
+    # must not overwrite each other, or the first would never be stopped.
     running=${HOME}/.local/share/astralemu/running
-    record=${running}/${SteamAppId:-}
     wrapper=
     if [ -n "${SteamAppId:-}" ]; then
         mkdir -p "$running"
-        wrapper="printf %s \$\$ > '${record}'; "
+        wrapper="printf %s \$\$ > \"${running}/${SteamAppId}.\$\$\"; "
     fi
     exec "$client" --host --directory="$HOME" \
         --pass-env=HOME --pass-env=DISPLAY --pass-env=WAYLAND_DISPLAY \
