@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Give Steam a shortcut for the games of systems Retro Library does not know.
+
+Retro Library builds one launcher per system from its own list; a console it
+has never heard of (Switch 2 today) stays out of Steam even though its games
+are in the Emulation/roms view. This script adds those games as normal
+non-Steam shortcuts, through the same launcher the other systems use, so a
+game dropped in the view reaches Steam without any manual step. It only adds
+what is missing: existing shortcuts are kept as they are, and the file is
+rebuilt from its own content, field by field.
+
+Steam rewrites its shortcut file when it exits, so the script refuses to run
+while Steam does (the unit runs it before Steam starts).
+"""
+import glob
+import json
+import os
+import struct
+import subprocess
+import sys
+import zlib
+
+HOME = os.environ.get("HOME", "/home/steamheadless")
+STEAM = os.path.join(HOME, ".local/share/Steam")
+ROMS = os.path.join(HOME, "Emulation/roms")
+CACHE = os.path.join(HOME, "Emulation/storage/retrolibrary/cache/roms_games.json")
+LAUNCHER = os.path.join(HOME, ".local/share/astralemu/bin/astralemu-launch")
+IGNORED = {"metadata.txt", "systeminfo.txt"}
+SKIP_DIRS = {"emulators", "romm"}
+
+
+class VdfError(Exception):
+    """The file does not follow the binary VDF layout this script knows."""
+
+
+def read_string(data, pos):
+    end = data.index(b"\x00", pos)
+    return data[pos:end].decode("utf-8", "surrogateescape"), end + 1
+
+
+def parse_map(data, pos):
+    """Fields of one map, as ordered (type, name, value) tuples, until its 0x08."""
+    fields = []
+    while True:
+        if pos >= len(data):
+            raise VdfError("truncated before the end of a map")
+        kind = data[pos]
+        pos += 1
+        if kind == 0x08:
+            return fields, pos
+        name, pos = read_string(data, pos)
+        if kind == 0x00:
+            value, pos = parse_map(data, pos)
+        elif kind == 0x01:
+            value, pos = read_string(data, pos)
+        elif kind == 0x02:
+            value = struct.unpack("<I", data[pos:pos + 4])[0]
+            pos += 4
+        elif kind == 0x07:
+            value = struct.unpack("<Q", data[pos:pos + 8])[0]
+            pos += 8
+        else:
+            raise VdfError("unknown field type 0x%02x for %r" % (kind, name))
+        fields.append((kind, name, value))
+
+
+def write_map(fields):
+    out = bytearray()
+    for kind, name, value in fields:
+        out.append(kind)
+        out += name.encode("utf-8", "surrogateescape") + b"\x00"
+        if kind == 0x00:
+            out += write_map(value)
+        elif kind == 0x01:
+            out += value.encode("utf-8", "surrogateescape") + b"\x00"
+        elif kind == 0x02:
+            out += struct.pack("<I", value)
+        elif kind == 0x07:
+            out += struct.pack("<Q", value)
+    out.append(0x08)
+    return bytes(out)
+
+
+def read_shortcuts(path):
+    data = open(path, "rb").read()
+    if not data.startswith(b"\x00shortcuts\x00"):
+        raise VdfError("not a shortcuts file")
+    root, pos = parse_map(data, len(b"\x00shortcuts\x00"))
+    if pos != len(data) - 1 or data[pos] != 0x08:
+        raise VdfError("unexpected bytes after the shortcuts map")
+    return data, root
+
+
+def write_shortcuts(path, root):
+    body = b"\x00shortcuts\x00" + write_map(root) + b"\x08"
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as handle:
+        handle.write(body)
+    os.replace(tmp, path)
+
+
+def known_systems():
+    try:
+        with open(CACHE, encoding="utf-8") as handle:
+            return {system.get("id") for system in json.load(handle)}
+    except (OSError, ValueError):
+        return set()
+
+
+def game_files(system):
+    found = []
+    for base, dirs, files in os.walk(os.path.join(ROMS, system)):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for name in sorted(files):
+            if name in IGNORED or name.startswith("."):
+                continue
+            found.append(os.path.join(base, name))
+    return found
+
+
+def shortcut_id(exe, name):
+    return zlib.crc32((exe + name).encode("utf-8")) | 0x80000000
+
+
+def main():
+    if subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "steam"],
+                      capture_output=True).returncode == 0:
+        print("astralemu-shortcuts: Steam is running, its shortcut file would be overwritten",
+              file=sys.stderr)
+        return 0
+    profiles = sorted(glob.glob(os.path.join(STEAM, "userdata/*/config/shortcuts.vdf")))
+    if not profiles:
+        print("astralemu-shortcuts: no Steam profile yet", file=sys.stderr)
+        return 0
+    known = known_systems()
+    wanted = []
+    if known and os.path.isdir(ROMS):
+        for system in sorted(os.listdir(ROMS)):
+            if system in known or system in SKIP_DIRS or system.startswith("."):
+                continue
+            if not os.path.isdir(os.path.join(ROMS, system)):
+                continue
+            for path in game_files(system):
+                wanted.append((system, path))
+    if not wanted:
+        return 0
+    added = 0
+    for profile in profiles:
+        try:
+            data, root = read_shortcuts(profile)
+        except (OSError, VdfError) as error:
+            print("astralemu-shortcuts: %s left alone (%s)" % (profile, error), file=sys.stderr)
+            continue
+        if b"\x00shortcuts\x00" + write_map(root) + b"\x08" != data:
+            print("astralemu-shortcuts: %s does not round-trip, left alone" % profile, file=sys.stderr)
+            continue
+        template = None
+        existing = set()
+        for _, _name, entry in root:
+            fields = {f[1]: f[2] for f in entry}
+            existing.add(fields.get("AppName"))
+            if template is None:
+                template = entry
+        if template is None:
+            continue
+        profile_added = 0
+        for system, path in wanted:
+            title = os.path.splitext(os.path.basename(path))[0]
+            name = "%s - Retro Library" % title
+            if name in existing:
+                continue
+            options = "%s '%s'" % (system, path)
+            entry = []
+            for kind, key, value in template:
+                if key == "appid":
+                    value = shortcut_id(LAUNCHER, name)
+                elif key == "AppName":
+                    value = name
+                elif key == "Exe":
+                    value = '"%s"' % LAUNCHER
+                elif key == "LaunchOptions":
+                    value = options
+                elif key == "LastPlayTime":
+                    value = 0
+                entry.append((kind, key, value))
+            index = str(len(root))
+            root.append((0x00, index, entry))
+            existing.add(name)
+            added += 1
+            profile_added += 1
+        if profile_added:
+            backup = profile + ".before-astralemu"
+            if not os.path.exists(backup):
+                with open(backup, "wb") as handle:
+                    handle.write(data)
+            write_shortcuts(profile, root)
+    if added:
+        print("astralemu-shortcuts: %d shortcuts added" % added)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
