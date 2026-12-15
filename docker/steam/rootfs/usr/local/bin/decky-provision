@@ -40,6 +40,15 @@ for url in ${plugins}; do
     curl -fsSL "${url}" -o "${work}/plugin.zip"
     unzip -qo "${work}/plugin.zip" -d "${home}/homebrew/plugins"
 done
+# Our own plugin ships with the image: copied on every run, so an update of
+# the image updates it (the downloaded ones above are the vendors').
+install -d "${home}/homebrew/plugins/astralemu-romm/dist"
+install -m 644 "${ASTRALEMU_PLUGIN_DIR:-/usr/share/astralemu-decky/astralemu-romm}/plugin.json" \
+    "${home}/homebrew/plugins/astralemu-romm/plugin.json"
+install -m 644 "${ASTRALEMU_PLUGIN_DIR:-/usr/share/astralemu-decky/astralemu-romm}/main.py" \
+    "${home}/homebrew/plugins/astralemu-romm/main.py"
+install -m 644 "${ASTRALEMU_PLUGIN_DIR:-/usr/share/astralemu-decky/astralemu-romm}/dist/index.js" \
+    "${home}/homebrew/plugins/astralemu-romm/dist/index.js"
 chown -R "${user}:${user}" "${home}/homebrew/plugins"
 systemctl restart plugin_loader.service
 touch "${marker}"
