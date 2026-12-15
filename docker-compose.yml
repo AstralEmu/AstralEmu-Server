@@ -172,13 +172,6 @@ services:
       - "${STEAM_NAME:-SteamHeadless}:127.0.0.1"
     environment:
       TZ: ${TZ:-UTC}
-      # EmuDeck installs its emulators as AppImages, and an AppImage cannot
-      # mount itself here: the image ships fusermount without the setuid bit,
-      # so a non-root session fails with "No suitable fusermount binary found
-      # on the $PATH" and the game never starts. Extract-and-run needs no FUSE;
-      # it costs a few seconds at each launch. Set it to 0 only if FUSE is
-      # fixed in the image.
-      APPIMAGE_EXTRACT_AND_RUN: ${APPIMAGE_EXTRACT_AND_RUN:-1}
       USER_LOCALES: ${USER_LOCALES:-en_US.UTF-8 UTF-8}
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
@@ -241,13 +234,18 @@ services:
       - ${STEAM_DROPIN_DIR:-./config/systemd}/input-tmpfs.service:/etc/systemd/system/input-tmpfs.service:ro
       - ${STEAM_DROPIN_DIR:-./config/systemd}/shinputd-input-tmpfs.conf:/etc/systemd/system/steam-headless-shinputd.service.d/30-input-tmpfs.conf:ro
       # One-shot, idempotent EmuDeck + Decky Loader provisioning (see README).
+      # EmuDeck installs its emulators as AppImages, and an AppImage cannot
+      # mount itself here (fusermount has no setuid bit). A container
+      # environment variable does not reach the services of the systemd inside
+      # it, so the extract-and-run default is set on that systemd manager.
+      - ${STEAM_DROPIN_DIR:-./config/systemd}/50-appimage-extract.conf:/etc/systemd/system.conf.d/50-appimage-extract.conf:ro
       - ${STEAM_DROPIN_DIR:-./config/systemd}/emudeck-provision.service:/etc/systemd/system/emudeck-provision.service:ro
       - ${STEAM_DROPIN_DIR:-./config/systemd}/emudeck-provision.conf:/etc/systemd/system/multi-user.target.d/50-emudeck-provision.conf:ro
       # Hourly refresh of the library view and of the Retro Library game
       # list, no reboot needed.
       - ${STEAM_DROPIN_DIR:-./config/systemd}/romm-library-refresh.service:/etc/systemd/system/romm-library-refresh.service:ro
       - ${STEAM_DROPIN_DIR:-./config/systemd}/romm-library-refresh.timer:/etc/systemd/system/romm-library-refresh.timer:ro
-      - ${STEAM_DROPIN_DIR:-./config/systemd}/romm-library-refresh.conf:/etc/systemd/system/timers.target.wants/romm-library-refresh.timer.d/50-enable.conf:ro
+      - ${STEAM_DROPIN_DIR:-./config/systemd}/romm-library-refresh.conf:/etc/systemd/system/timers.target.d/50-romm-library-refresh.conf:ro
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/provision.sh:/usr/local/bin/emudeck-provision:ro
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/decky.sh:/usr/local/bin/decky-provision:ro
       - ${EMUDECK_PROVISION_DIR:-./config/emudeck}/link-library.sh:/usr/local/bin/romm-library-link:ro
