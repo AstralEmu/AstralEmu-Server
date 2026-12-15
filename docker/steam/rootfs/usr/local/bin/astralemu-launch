@@ -15,6 +15,15 @@ system=${1:?usage: astralemu-launch <system> <rom>}
 rom=${2:?usage: astralemu-launch <system> <rom>}
 name=$(basename -- "$rom")
 
+# The launchers need the shim on the PATH and libjack on the library path.
+# Steam gets them through BASH_ENV, but this dispatcher must not depend on
+# who started it, so it loads the same file itself.
+launch_env=${HOME}/.local/share/astralemu/launch-env.sh
+if [ -r "$launch_env" ]; then
+    # shellcheck disable=SC1090  # path built at run time, the file is written by native-emulators
+    . "$launch_env"
+fi
+
 launchers=${HOME}/Emulation/tools/launchers
 apps=${HOME}/Applications
 cores=${HOME}/.var/app/org.libretro.RetroArch/config/retroarch/cores
@@ -32,25 +41,44 @@ expand() {
 }
 
 pick() {
-    local file s pattern template cmd
+    local file s pattern template where cmd
     for file in "$rules_dir/emulators.local.conf" "$rules_dir/emulators.conf" /etc/astralemu/emulators.conf; do
         [ -r "$file" ] || continue
-        while IFS=$'\t' read -r s pattern template || [ -n "$s" ]; do
+        while IFS=$'\t' read -r s pattern template where || [ -n "$s" ]; do
             case "$s" in ""|"#"*) continue ;; esac
             [ "$s" = "$system" ] || continue
             # shellcheck disable=SC2254  # the pattern column is a glob on purpose
             case "$name" in $pattern) ;; *) continue ;; esac
             cmd=$(expand "$template")
-            [ -x "${cmd%% *}" ] && { printf %s "$cmd"; return 0; }
+            [ -x "${cmd%% *}" ] || continue
+            printf "%s\t%s" "$cmd" "${where:-host}"
+            return 0
         done <"$file"
     done
     return 1
 }
 
-cmd=$(pick) || { echo "astralemu-launch: no emulator for ${system} (${name})" >&2; exit 1; }
+picked=$(pick) || { echo "astralemu-launch: no emulator for ${system} (${name})" >&2; exit 1; }
+cmd=${picked%%$'\t'*}
+where=${picked##*$'\t'}
 
 client=${HOME}/.local/share/Steam/steamrt64/pv-runtime/steam-runtime-steamrt/bin/steam-runtime-launch-client
-if [ "${container:-}" = pressure-vessel ] && [ -x "$client" ]; then
+# "container" programs work inside Steam's runtime container: staying there
+# keeps the game in Steam's own process group, so its window lands in gamescope
+# and Steam stops it with the app. "host" sends it to the other side of the
+# runtime container, whose libraries are too old for those emulators, at the
+# cost of losing that lifetime tie.
+if [ "${container:-}" = pressure-vessel ] && [ "$where" = host ] && [ -x "$client" ]; then
+    # Steam gives a game its own Xwayland (DISPLAY=:2 today), which gamescope
+    # does not show once the process leaves Steam's wrapper: the game then runs
+    # behind Big Picture. The launcher takes the display of the running
+    # session instead (gamescope in Gaming Mode, the desktop otherwise).
+    session_env=/run/steam-headless/session-environment
+    [ -e /run/steam-headless/gaming-ready ] && session_env=/run/steam-headless/gamescope-environment
+    if [ -r "$session_env" ]; then
+        # shellcheck disable=SC1090  # path chosen at run time
+        . "$session_env"
+    fi
     exec "$client" --host --directory="$HOME" \
         --pass-env=HOME --pass-env=DISPLAY --pass-env=WAYLAND_DISPLAY \
         --pass-env=XDG_RUNTIME_DIR --pass-env=DBUS_SESSION_BUS_ADDRESS \

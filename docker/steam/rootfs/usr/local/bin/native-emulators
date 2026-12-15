@@ -284,6 +284,10 @@ export LD_LIBRARY_PATH
 # EmuDeck launchers are re-run on the host side of that container through
 # Steam's own launch client; the game stays a child of Steam's session.
 case "${container:-}:${0}" in
+    # RetroArch and mGBA run inside that container once the shim and libjack are
+    # there, and staying in it keeps Steam owning the game (window in gamescope,
+    # stopped with the app). Only the emulators that lack its libraries hop out.
+    pressure-vessel:*/launchers/retroarch.sh|pressure-vessel:*/launchers/mgba.sh) ;;
     pressure-vessel:*/Emulation/tools/launchers/*.sh)
         client=${HOME}/.local/share/Steam/steamrt64/pv-runtime/steam-runtime-steamrt/bin/steam-runtime-launch-client
         if [ -x "${client}" ]; then
