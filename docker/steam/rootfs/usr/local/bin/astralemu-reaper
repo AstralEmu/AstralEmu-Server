@@ -14,6 +14,17 @@ home=${HOME:-/home/steamheadless}
 state=${home}/.local/share/astralemu/running
 [ -d "$state" ] || exit 0
 
+# Kill one process and everything it started: an emulator launched through
+# an AppImage leaves a wrapper and its child, and killing the wrapper alone
+# leaves the game running.
+stop_tree() {
+    local pid=$1 child
+    for child in $(pgrep -P "$pid" 2>/dev/null || true); do
+        stop_tree "$child"
+    done
+    kill -TERM "$pid" 2>/dev/null || true
+}
+
 for record in "$state"/*; do
     [ -f "$record" ] || continue
     name=${record##*/}
@@ -33,7 +44,7 @@ for record in "$state"/*; do
     if [ -n "$(systemctl list-units --plain --no-legend "app-steam-app${appid}-*.scope" 2>/dev/null)" ]; then
         continue
     fi
-    kill -TERM "$pid" 2>/dev/null || true
+    stop_tree "$pid"
     rm -f "$record"
     echo "astralemu-reaper: stopped ${pid} (app ${appid} is gone)"
 done
