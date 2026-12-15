@@ -27,6 +27,8 @@ retroarch_url="https://buildbot.libretro.com/stable/${retroarch_version}/linux/x
 dolphin_url="https://dl.dolphin-emu.org/releases/${dolphin_release}/dolphin-${dolphin_release}-x64.AppImage"
 melonds_version=${MELONDS_VERSION:-1.1}
 ppsspp_version=${PPSSPP_VERSION:-2.0}
+cemu_version=${CEMU_VERSION:-2.6}
+cemu_url="https://github.com/cemu-project/Cemu/releases/download/v${cemu_version}/Cemu-${cemu_version}-x86_64.AppImage"
 melonds_url="https://melonds.kuribo64.net/downloads/melonDS-${melonds_version}-appimage-x86_64.zip"
 ppsspp_url="https://github.com/hrydgard/ppsspp/releases/download/v${ppsspp_version}/PPSSPP-v${ppsspp_version}-anylinux-x86_64.AppImage"
 
@@ -113,6 +115,20 @@ if [ ! -x "${apps}/PPSSPP.AppImage" ] || \
     printf '%s\n' "${ppsspp_version}" >"${marker_dir}/ppsspp.version"
 fi
 
+if [ ! -x "${apps}/Cemu.AppImage" ] || \
+   [ "$(cat "${marker_dir}/cemu.version" 2>/dev/null)" != "${cemu_version}" ]; then
+    log "installing Cemu ${cemu_version}"
+    tmp=$(mktemp -d)
+    curl -fsSL --retry 3 -o "${tmp}/cemu.AppImage" "${cemu_url}"
+    if ! grep -q ELF < <(head -c 4 "${tmp}/cemu.AppImage"); then
+        echo "native-emulators: ${cemu_url} is not an ELF binary" >&2
+        exit 1
+    fi
+    install -o "${user}" -g "${user}" -m 755 "${tmp}/cemu.AppImage" "${apps}/Cemu.AppImage"
+    rm -rf "${tmp}"
+    printf '%s\n' "${cemu_version}" >"${marker_dir}/cemu.version"
+fi
+
 # The shim. Kept small and literal so anyone reading the emulator launcher sees
 # where the call really goes.
 shim="${1:-/usr/local/bin/flatpak}"
@@ -163,6 +179,11 @@ case "${appid}" in
         if [ -x "${home}/Applications/melonDS.AppImage" ]; then
             # The AppImage ships no Wayland Qt plugin: go through Xwayland.
             QT_QPA_PLATFORM=xcb APPIMAGE_EXTRACT_AND_RUN=1 exec "${home}/Applications/melonDS.AppImage" "$@"
+        fi
+        ;;
+    info.cemu.Cemu)
+        if [ -x "${home}/Applications/Cemu.AppImage" ]; then
+            APPIMAGE_EXTRACT_AND_RUN=1 exec "${home}/Applications/Cemu.AppImage" "$@"
         fi
         ;;
     org.ppsspp.PPSSPP)
