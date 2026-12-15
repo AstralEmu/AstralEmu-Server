@@ -8,5 +8,6 @@ Description=Refresh the EmuDeck view of the RomM library and the Retro Library g
 [Service]
 Type=oneshot
 EnvironmentFile=-/run/steam-headless/environment
+Environment=HOME=/home/steamheadless
 ExecStart=+/usr/local/bin/romm-library-link
 ExecStart=+su -s /bin/bash steamheadless -c 'HOME=/home/steamheadless /usr/local/bin/retro-library'
