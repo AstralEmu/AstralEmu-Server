@@ -133,6 +133,17 @@ while [ "$#" -gt 0 ]; do
 done
 appid=${1:-}
 [ "$#" -gt 0 ] && shift
+# The Retro Library shortcuts store their options with escaped quotes
+# (-L \"core.so\"): the shell Steam starts them with turns those into literal
+# quote characters, so RetroArch received a core path that begins with a quote,
+# found nothing and exited without a word. A path never starts or ends with a
+# quote, so one layer of surrounding quotes is removed from every argument.
+args=()
+for arg in "$@"; do
+    arg=${arg#\"}
+    args+=("${arg%\"}")
+done
+set -- "${args[@]}"
 home=${HOME:-/home/steamheadless}
 case "${appid}" in
     org.libretro.RetroArch)
@@ -170,3 +181,34 @@ SHIM
 printf '%s\n' "${shim_body}" >"${shim}"
 chmod 755 "${shim}"
 log "shim installed at ${shim}"
+
+# Steam runs every game inside its own runtime container, whose PATH is
+# /usr/bin:/bin and which does not see /usr/local: the launchers would never
+# find the shim. The home is shared with that container, so the shim is also
+# kept there, and a BASH_ENV file (set on the container systemd, see
+# system.conf.d) puts it first on the PATH of every launcher script.
+install -d -o "${user}" -g "${user}" -m 755 "${marker_dir}/bin"
+install -o "${user}" -g "${user}" -m 755 "${shim}" "${marker_dir}/bin/flatpak"
+# The runtime container also lacks libjack, which the RetroArch AppImage links
+# against ("libjack.so.0: cannot open shared object file", proven in that
+# container). The Flatpak runtimes EmuDeck already downloaded carry one; it is
+# copied to a directory of the shared home and added to the library path.
+jack=$(find "${home}/.local/share/flatpak/runtime" -name 'libjack.so.0.*' -type f 2>/dev/null | head -1)
+if [ -n "${jack}" ]; then
+    install -d -o "${user}" -g "${user}" -m 755 "${marker_dir}/lib"
+    install -o "${user}" -g "${user}" -m 755 "${jack}" "${marker_dir}/lib/libjack.so.0"
+fi
+cat >"${marker_dir}/launch-env.sh" <<'ENV'
+case ":${PATH}:" in
+    *":${HOME}/.local/share/astralemu/bin:"*) ;;
+    *) PATH="${HOME}/.local/share/astralemu/bin:${PATH}" ;;
+esac
+export PATH
+case ":${LD_LIBRARY_PATH:-}:" in
+    *":${HOME}/.local/share/astralemu/lib:"*) ;;
+    *) LD_LIBRARY_PATH="${HOME}/.local/share/astralemu/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" ;;
+esac
+export LD_LIBRARY_PATH
+ENV
+chown "${user}:${user}" "${marker_dir}/launch-env.sh"
+log "launcher environment installed in ${marker_dir}"
