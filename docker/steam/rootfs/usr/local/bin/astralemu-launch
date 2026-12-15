@@ -79,10 +79,20 @@ if [ "${container:-}" = pressure-vessel ] && [ "$where" = host ] && [ -x "$clien
         # shellcheck disable=SC1090  # path chosen at run time
         . "$session_env"
     fi
+    # Out here Steam cannot stop the game any more, so the launch leaves its
+    # pid tagged with the Steam app; astralemu-reaper stops it once the app
+    # scope is gone.
+    running=${HOME}/.local/share/astralemu/running
+    record=${running}/${SteamAppId:-}
+    wrapper=
+    if [ -n "${SteamAppId:-}" ]; then
+        mkdir -p "$running"
+        wrapper="printf %s \$\$ > '${record}'; "
+    fi
     exec "$client" --host --directory="$HOME" \
         --pass-env=HOME --pass-env=DISPLAY --pass-env=WAYLAND_DISPLAY \
         --pass-env=XDG_RUNTIME_DIR --pass-env=DBUS_SESSION_BUS_ADDRESS \
         --pass-env=APPIMAGE_EXTRACT_AND_RUN --pass-env-matching=Steam* \
-        -- sh -c "$cmd"
+        -- sh -c "${wrapper}exec ${cmd}"
 fi
 exec sh -c "$cmd"

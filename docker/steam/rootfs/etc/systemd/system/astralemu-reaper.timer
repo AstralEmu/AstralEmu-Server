@@ -1,0 +1,9 @@
+[Unit]
+Description=Periodic check of the host-side emulators
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=30s
+
+[Install]
+WantedBy=timers.target

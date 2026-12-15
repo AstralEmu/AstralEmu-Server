@@ -1,0 +1,34 @@
+#!/bin/bash
+# Stop the emulators that Steam can no longer stop by itself.
+#
+# Steam owns the process group of a game and stops it with the app. The
+# emulators that need the host libraries are started on the other side of
+# Steam's runtime container (astralemu-launch, rules column "host"), outside
+# that group, so Steam's Stop leaves them running. Each such launch records
+# its own pid tagged with the Steam app it belongs to; this check kills the
+# ones whose app is gone. A launch without an app id (a shell test, for
+# instance) is left alone.
+set -euo pipefail
+
+home=${HOME:-/home/steamheadless}
+state=${home}/.local/share/astralemu/running
+[ -d "$state" ] || exit 0
+
+for record in "$state"/*; do
+    [ -f "$record" ] || continue
+    appid=${record##*/}
+    pid=$(cat "$record" 2>/dev/null || true)
+    if [ -z "$pid" ] || [ ! -d "/proc/${pid}" ]; then
+        rm -f "$record"
+        continue
+    fi
+    case "$appid" in
+        ""|*[!0-9]*) continue ;;  # no app id on record: not ours to judge
+    esac
+    if [ -n "$(systemctl list-units --plain --no-legend "app-steam-app${appid}-*.scope" 2>/dev/null)" ]; then
+        continue
+    fi
+    kill -TERM "$pid" 2>/dev/null || true
+    rm -f "$record"
+    echo "astralemu-reaper: stopped ${pid} (app ${appid} is gone)"
+done

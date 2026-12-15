@@ -1,0 +1,8 @@
+[Unit]
+Description=Stop the host-side emulators whose Steam game has ended
+
+[Service]
+Type=oneshot
+User=steamheadless
+Environment=HOME=/home/steamheadless
+ExecStart=/usr/local/bin/astralemu-reaper
