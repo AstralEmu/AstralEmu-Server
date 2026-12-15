@@ -1,0 +1,44 @@
+/* AstralEmu theme for RomM, injected by the stack's nginx.
+ *
+ * RomM has no theming of its own (upstream issues #2293, #2656), so the theme
+ * is plain CSS bound to the variables RomM already uses (--r-color-*), served
+ * from the same origin. Nothing in RomM changes; the values are the Astraloid
+ * brand: midnight blue primary and logo yellow secondary, on the dark surface
+ * RomM already draws. */
+
+:root,
+.r-app,
+.r-theme-dark {
+    --r-color-brand-primary: #3c54c1;
+    --r-color-brand-primary-hover: #4a63d4;
+    --r-color-brand-primary-pressed: #32479f;
+    --r-color-brand-primary-solid: #3c54c1;
+    --r-color-brand-on-primary: #ffffff;
+    --r-color-brand-secondary: #f2d974;
+    --r-color-brand-secondary-hover: #f7e8a0;
+    --r-color-brand-secondary-pressed: #e8c94f;
+    --r-color-brand-accent: #f2d974;
+    --r-color-brand-accent-hover: #f7e8a0;
+    --r-color-focus: #f2d974;
+}
+
+/* The logo yellow is for accents and highlights; the primary stays the
+ * midnight blue wherever RomM paints a filled control with it. */
+.r-app .r-button--primary,
+.r-app [data-variant="primary"],
+.r-app button.bg-brand-primary {
+    background-color: var(--r-color-brand-primary);
+    color: var(--r-color-brand-on-primary);
+}
+
+/* Sidebar and top bar take a hint of the brand without hiding RomM's own
+ * elevation and contrast rules. */
+.r-sidebar,
+.r-app aside {
+    border-right-color: #3c54c1;
+}
+
+.r-app a:hover,
+.r-app .r-link:hover {
+    color: var(--r-color-brand-accent);
+}
