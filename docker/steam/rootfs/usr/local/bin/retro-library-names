@@ -65,11 +65,13 @@ def index(roms_list):
     name that appears more than once is kept only when all of its owners agree
     on the title, so a game is never titled after a namesake in another system.
     """
+    # RomM's fs_name is the file name, or the folder name for a folder-based rom.
     out = {}
     for rom in roms_list:
         name = rom.get("fs_name") or ""
         if name:
             out.setdefault(name, []).append(rom)
+            out.setdefault(os.path.splitext(name)[0], []).append(rom)
     return {k: v[0] for k, v in out.items()
             if len({(r.get("name") or "") for r in v}) == 1}
 
@@ -79,7 +81,8 @@ def main():
         log(f"{GAMES} missing: the plugin has not built its list yet")
         return 0
     tok = token()
-    base = os.environ.get("ROMM_API_URL", "http://romm:8080").rstrip("/")
+    # RomM publishes its port on the host and this container uses host networking.
+    base = os.environ.get("ROMM_API_URL", "http://127.0.0.1:8090").rstrip("/")
     if not tok:
         log("no ROMM_API_TOKEN and no token file: names left as they are")
         return 0
@@ -93,7 +96,8 @@ def main():
     renamed = covered = 0
     for system in data:
         for game in system.get("games", []):
-            rom = by_name.get(os.path.basename(game.get("filename", "")))
+            base = os.path.basename(game.get("filename", ""))
+            rom = by_name.get(base) or by_name.get(os.path.splitext(base)[0])
             if not rom:
                 continue
             name = (rom.get("name") or "").strip()

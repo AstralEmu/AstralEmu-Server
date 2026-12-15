@@ -211,7 +211,7 @@ services:
       # Read-only RomM credentials: the refresh unit then titles every game
       # with RomM's scraped name and fetches the covers it has. Both empty
       # means the plugin keeps naming games from their file names.
-      ROMM_API_URL: ${ROMM_API_URL:-http://romm:8080}
+      ROMM_API_URL: ${ROMM_API_URL:-http://127.0.0.1:8090}
       ROMM_API_TOKEN: ${ROMM_API_TOKEN:-}
     devices:
       - /dev/fuse
@@ -233,9 +233,10 @@ services:
       # Steam game library (add /mnt/games as a library path in Steam).
       - ${STEAM_GAMES_DIR:-./data/steam/games}:/mnt/games
       # The same ROM folders RomM manages: no copy, no duplicate. They are
-      # mounted beside EmuDeck's own roms tree, and one-shot provisioning links
-      # them in (config/emudeck/link-library.sh), because the two tools name the
-      # system folders differently (3ds vs n3ds, ngc vs gc).
+      # mounted beside EmuDeck's own roms tree; the hourly refresh unit builds
+      # a per-system overlay view of them (romm-library-link), because the two
+      # tools name the system folders differently (3ds vs n3ds, ngc vs gc) and
+      # the view hides update/ and dlc/ folders without touching the files.
       - ${ROMM_LIBRARY_DIR:-./data/library}/roms:/home/steamheadless/Emulation/romm
       # Firmware/BIOS kept once in RomM's library, read by the emulators here.
       - ${ROMM_LIBRARY_DIR:-./data/library}/bios:/home/steamheadless/Emulation/bios
