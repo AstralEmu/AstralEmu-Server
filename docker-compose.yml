@@ -224,8 +224,10 @@ services:
     restart: unless-stopped
     environment:
       BIND_ADDRESS: 0.0.0.0:8080
-      # Served under the same path by the front door.
-      PATH_PREFIX: /steam/
+      # Served under the same path by the front door. No trailing slash: with
+      # one this build answers the page but serves no asset (/steam/index.js
+      # 404), which leaves a blank screen.
+      PATH_PREFIX: /steam
       WEBRTC_PORT_RANGE: ${MOONLIGHT_PORT_RANGE:-40000:40100}
       # The address browsers must reach for the media: the host's LAN/Internet
       # address, or a DNS name. Empty keeps the default ICE servers only.
