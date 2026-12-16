@@ -74,7 +74,12 @@ if [ "${container:-}" = pressure-vessel ] && [ "$where" = host ] && [ -x "$clien
     # behind Big Picture. The launcher takes the display of the running
     # session instead (gamescope in Gaming Mode, the desktop otherwise).
     session_env=/run/steam-headless/session-environment
-    [ -e /run/steam-headless/gaming-ready ] && session_env=/run/steam-headless/gamescope-environment
+    # The base image marks a ready gamescope session with gamescope-ready
+    # (steam-headless-gamescope touches it once gamescope is up and removes it
+    # on stop; steam-headless-healthcheck treats it as the readiness proof),
+    # and publishes that session's variables next to it. Without it the
+    # variables below still describe the desktop session.
+    [ -e /run/steam-headless/gamescope-ready ] && session_env=/run/steam-headless/gamescope-environment
     if [ -r "$session_env" ]; then
         # shellcheck disable=SC1090  # path chosen at run time
         . "$session_env"
