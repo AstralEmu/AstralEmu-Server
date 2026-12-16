@@ -247,8 +247,14 @@ def main():
         print("astralemu-shortcuts: %d shortcuts added" % added)
     # Written last, from the file as it now stands: a removed shortcut leaves
     # the map too, and a shortcut added above is in it on the same run.
-    write_map_file(profiles, os.environ.get("ASTRALEMU_MAP",
-                                      "/var/lib/astralemu/steam-map.json"))
+    # The map feeds the front door's button; a directory the desktop user cannot
+    # write must never stop Steam from starting, so this part only warns.
+    try:
+        write_map_file(profiles, os.environ.get("ASTRALEMU_MAP",
+                                                "/var/lib/astralemu/steam-map.json"))
+    except OSError as error:
+        print("astralemu-shortcuts: map not written, Open in Steam will be off: %s" % error,
+              file=sys.stderr)
     return 0
 
 

@@ -41,7 +41,7 @@ in the stack's environment variables to build from a branch.
 | Service | Address |
 | --- | --- |
 | RomM | `http://<host>:8090` (`ROMM_PORT`, never 8080: Steam uses it on the host network for Decky Loader) |
-| Streamed emulators (webstation) | Same origin as RomM, path `/streaming/` (reverse proxy) |
+| Front door (RomM + theme + /steam/ + /access/) | `http://<host>:8081` (`ASTRALEMU_HTTP_PORT`) |
 | Steam desktop (SHUI web UI) | `https://<host>:8483` (self-signed certificate) |
 | Sunshine (Moonlight) | `https://<host>:47990` |
 
@@ -54,54 +54,41 @@ Everything lives under `./data` unless you set the `*_DIR` variables.
 | `${ROMM_LIBRARY_DIR}/roms/<platform>` | The ROMs, shared by RomM and the emulators |
 | `${STEAM_HOME_DIR}/Emulation/{bios,saves}` | EmuDeck BIOS and save folders |
 | `${STEAM_GAMES_DIR}` | Steam library (`/mnt/games` in the container) |
-| `${WEBSTATION_CONFIG_DIR}` | Emulator settings, BIOS/firmware, saves and broker exports |
 
 The `steam-init` one-shot service prepares the home folder owner so the
 mounted ROM folder does not leave root-owned parents behind.
 
-## Streamed emulation (webstation)
+## Steam integration and streaming (front door)
 
-The `webstation` service runs
-[`ghcr.io/romm-streaming/romm-webstation`](https://github.com/romm-streaming/romm-broker):
-a desktop with every supported emulator, streamed to the browser and launched
-by RomM through its broker protocol. It reads the same ROM library as RomM
-and stores emulator settings, BIOS/firmware and saves under
-`${WEBSTATION_CONFIG_DIR}`.
+RomM is not modified. An `nginx` service in this stack is the one origin:
+it proxies RomM byte for byte, except for three additions injected on the way
+out, and it guards the streaming paths.
 
-The container publishes no host port. A reverse proxy in front of RomM maps
-the path `/streaming/` to `webstation:3000` on the compose network and
-forwards websocket upgrades without stripping the prefix. RomM's backend
-calls the broker server to server at `http://webstation:3000`.
+- `/`: RomM, with the Astraloid theme (`/_astralemu/astraloid.css`), an
+  **Open in Steam** button on a game page, and **Acc\u00e8s** / **Steam**
+  buttons in the corner of every page.
+- `/steam/`: the Moonlight (WebRTC) session. Sunshine encodes on the GPU of
+  the `steam-headless` service; the bridge only re-packetises and the browser
+  decodes, so it needs no GPU of its own and renders fullscreen with no UI
+  around it.
+- `/access/`: the streaming box's own web UI (Steam Headless UI).
+- `/sunshine/`: Sunshine's own page, for pairing and configuration.
 
-`BROKER_SECRET` is required in `.env` (generate one with
-`openssl rand -hex 32`). It is the shared password RomM sends as
-`X-Broker-Secret`: the broker refuses to start without it, and every
-session call fails with 403 when the two sides differ. Register the container
-in RomM's `config.yml` with the matching secret:
+`/steam/`, `/access/` and `/sunshine/` sit behind `auth_request`: nginx asks
+RomM who the visitor is (`GET /api/users/me` with the visitor's cookie) and
+closes the door with a redirect to `/login` for anything but a valid session.
+A forged or stale cookie is refused by RomM itself (the session lives
+server-side, in Redis).
 
-```yaml
-# ${ROMM_CONFIG_DIR}/config.yml
-streaming:
-  enabled: true
-  containers:
-    - platform: ps2
-      host: /streaming
-      broker_host: http://webstation:3000
-      subfolder: /streaming
-      broker_secret: "<the BROKER_SECRET value>"
-      protocol: webstation
-      emulator: pcsx2
-      label: WEBSTATION
-```
+The **Open in Steam** button resolves the ROM to its Steam app id through
+`/_astralemu/steam-map.json`, written by `astralemu-shortcuts` in the steam
+service (a console Retro Library does not know gets its shortcuts before
+Steam starts). It opens `steam://rungameid/<id>`, which Steam accepts while
+the desktop session is up. The same idea on the box: a Decky Loader plugin
+installs a **Retour \u00e0 RomM** entry in Steam's own menu.
 
-Add one entry per platform and emulator. The `subfolder` value must match
-the sidecar's `WEBSTATION_SUBFOLDER` (default `/streaming/`), and the
-reverse proxy must mount it at that same path.
-
-The image is amd64 only. Each emulator needs a one-time setup from a desktop
-session (BIOS, firmware, controllers) before RomM can launch a game in it;
-BIOS files uploaded to a platform in RomM are then copied into place at
-launch for RetroArch, DuckStation, Flycast and PCSX2.
+A reverse proxy in front (Traefik or any other) publishes this one service;
+nothing else needs a route.
 
 ## Controllers, keyboard layout, WebRTC
 

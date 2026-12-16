@@ -7,3 +7,5 @@ FROM ${NGINX_BASE_IMAGE}
 COPY nginx.conf /etc/nginx/nginx.conf
 COPY steam-button.js /usr/share/astralemu/steam-button.js
 COPY astraloid.css /usr/share/astralemu/astraloid.css
+COPY romm-nav.js /usr/share/astralemu/romm-nav.js
+COPY shui-back.js /usr/share/astralemu/shui-back.js
