@@ -114,6 +114,33 @@ PIN submission on `/api/pin` (it wants `pairing_id`); a client that follows the
 current protocol (the bridge shipped here does) handles that, an older one fails
 with a pairing error.
 
+## Behind a reverse proxy
+
+Publish the front door's one port and let it own every path. The proxy must keep
+the WebSocket upgrade (the session signalling) and must not buffer the stream.
+
+Traefik, one router, no path rewrite:
+
+```yaml
+# labels on the nginx service
+traefik.enable: "true"
+traefik.http.routers.astralemu.rule: "Host(`romm.example.org`)"
+traefik.http.routers.astralemu.entrypoints: "websecure"
+traefik.http.routers.astralemu.tls: "true"
+traefik.http.routers.astralemu.tls.certresolver: "letsencrypt"
+traefik.http.services.astralemu.loadbalancer.server.port: "8081"
+```
+
+**A hostname, never a path prefix.** RomM has no notion of a base path
+(`ROMM_BASE_URL` only shapes links it prints, it never moves a route), and its
+pages request `/api`, `/assets`, `/rom/...` from the site root, so serving it
+under `https://host/romm/` would need RomM itself to be changed. The front door
+therefore expects the site root; `/steam/` and `/access/` are siblings of it.
+
+The Moonlight session also needs its UDP port range (40000-40100 by default)
+reachable, and `MOONLIGHT_PUBLIC_HOST` set to the address the browser uses when
+that is not the LAN address.
+
 ## Controllers, keyboard layout, WebRTC
 
 - `/dev/input` is a dedicated, size-limited tmpfs inside the container
