@@ -3,46 +3,40 @@
  * change: nginx injects this file into every page. */
 (function () {
   "use strict";
-  var ID = "astralemu-nav";
+  var MARK = "data-astralemu-nav";
+  var ENTRIES = [
+    ["Steam", "/steam/", "mdi-gamepad-variant-outline"],
+    ["Access", "/access/", "mdi-monitor"],
+  ];
 
-  function build() {
-    var box = document.createElement("div");
-    box.id = ID;
-    box.style.cssText = [
-      "position:fixed",
-      "top:12px",
-      "right:12px",
-      "z-index:2147483000",
-      "display:flex",
-      "gap:8px",
-    ].join(";");
-    [
-      ["Acc\u00e8s", "/access/"],
-      ["Steam", "/steam/"],
-    ].forEach(function (entry) {
-      var link = document.createElement("a");
-      link.href = entry[1];
-      link.textContent = entry[0];
-      link.style.cssText = [
-        "padding:8px 16px",
-        "border-radius:999px",
-        "font-weight:600",
-        "font-size:14px",
-        "text-decoration:none",
-        "color:#07131f",
-        "background:#f2d974",
-        "box-shadow:0 2px 8px rgba(0,0,0,.35)",
-      ].join(";");
-      box.appendChild(link);
-    });
-    return box;
+  // The entries join RomM's own menu as copies of one of its links, so they
+  // carry its style in every theme. A copy has no router listener: it loads the
+  // page, which is what a destination outside RomM needs.
+  function entry(model, label, href, icon) {
+    var link = model.cloneNode(true);
+    link.classList.remove(
+      "router-link-active",
+      "router-link-exact-active",
+      "r-segmented-control__btn--active",
+    );
+    link.removeAttribute("aria-current");
+    link.setAttribute("href", href);
+    link.setAttribute("aria-label", label);
+    link.setAttribute(MARK, "");
+    link.querySelector(".r-segmented-control__label").textContent = label;
+    var glyph = link.querySelector(".mdi");
+    glyph.className = glyph.className.replace(/mdi-[\w-]+/, icon);
+    return link;
   }
 
   function apply() {
-    if (document.getElementById(ID) || !document.body) {
+    var model = document.querySelector('.r-nav__center a[href="/search"]');
+    if (!model || model.parentNode.querySelector("[" + MARK + "]")) {
       return;
     }
-    document.body.appendChild(build());
+    ENTRIES.forEach(function (item) {
+      model.parentNode.appendChild(entry(model, item[0], item[1], item[2]));
+    });
   }
 
   apply();

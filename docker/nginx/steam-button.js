@@ -70,8 +70,8 @@
       "padding:14px 22px",
       "border-radius:10px",
       "font:600 16px/1 system-ui,sans-serif",
-      "color:#0b0f14",
-      "background:#7ee787",
+      "color:var(--r-color-brand-on-primary)",
+      "background:var(--r-color-brand-primary)",
       "text-decoration:none",
       "box-shadow:0 6px 24px rgba(0,0,0,.35)",
     ].join(";");

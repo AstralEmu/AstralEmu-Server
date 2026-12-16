@@ -84,6 +84,11 @@ services:
         /home-dir/Emulation/roms /home-dir/Emulation/bios
         /home-dir/Emulation/saves &&
         mkdir -p /moonlight-dir && chown 999:999 /moonlight-dir &&
+        { [ -e /moonlight-dir/config.json ] || printf '%s\n'
+        '{"web_server":{"first_login_create_admin":true,
+        "first_login_assign_global_hosts":true,
+        "forwarded_header":{"username_header":"X-Forwarded-User"}}}'
+        > /moonlight-dir/config.json; } &&
         mkdir -p /shared-dir && chown ${PUID:-1000}:${PGID:-1000} /shared-dir
     volumes:
       - ${STEAM_HOME_DIR:-./data/steam/home}:/home-dir
@@ -251,6 +256,12 @@ services:
       args:
         NGINX_BASE_IMAGE: ${NGINX_BASE_IMAGE:-nginx:alpine}
     restart: unless-stopped
+    environment:
+      # The RomM session is the only sign-in: the door signs in to the desktop
+      # web UI and names the Moonlight user on the visitor's behalf.
+      SHUI_USERNAME: ${SHUI_USERNAME:-steamheadless}
+      SHUI_PASSWORD: ${USER_PASSWORD:?set USER_PASSWORD}
+      MOONLIGHT_USER: ${MOONLIGHT_USER:-astralemu}
     depends_on:
       - romm
       - moonlight

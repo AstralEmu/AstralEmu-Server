@@ -25,6 +25,43 @@
     --r-color-focus: #f2d974;
 }
 
+/* Midnight blue surfaces, the colour of Astraloid's wallpaper. */
+:root,
+.r-app,
+.r-v2-dark,
+.r-theme-dark {
+    --r-color-bg: #11112e;
+    --r-color-bg-elevated: #1a1a40;
+    --r-color-surface: rgb(63 58 119 / 28%);
+    --r-color-surface-hover: rgb(70 68 134 / 45%);
+    --r-color-panel: rgb(26 26 64 / 92%);
+    --r-color-panel-border: rgb(122 118 196 / 30%);
+    --r-color-canvas-bg: #11112e;
+    --r-color-canvas-bg-deep: #0c0c24;
+}
+
+/* The wallpaper replaces RomM's blurred backdrop. */
+.r-bg__layer {
+    background-image: url("/_astralemu/brand/wallpaper.jpg") !important;
+    background-position: center;
+    background-size: cover;
+    filter: none !important;
+    opacity: 1 !important;
+}
+
+.r-bg__overlay {
+    background: rgb(12 12 36 / 35%) !important;
+}
+
+.r-nav__logo-mark img,
+.r-nav__logo-word img {
+    object-fit: contain;
+}
+
+.r-nav__logo-word {
+    width: 120px !important;
+}
+
 /* A filled control takes the gold with dark text: the logo's own contrast. */
 .r-app .r-button--primary,
 .r-app [data-variant="primary"],

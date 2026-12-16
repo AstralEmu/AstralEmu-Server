@@ -7,7 +7,7 @@
     var link = document.createElement("a");
     link.id = ID;
     link.href = "/";
-    link.textContent = "Retour \u00e0 RomM";
+    link.textContent = "Back to RomM";
     link.style.cssText = [
       "position:fixed",
       "top:12px",

@@ -1,4 +1,4 @@
-// "Retour \u00e0 RomM" in Steam's own menu, for the streamed gaming session.
+// "Back to RomM" in Steam's own menu, for the streamed gaming session.
 // A Decky plugin: it patches the Gamepad UI menu the same way EmuDeck's Retro
 // Library does, and opens the RomM front door (the nginx of the stack) in
 // Steam's browser. No RomM code is involved.
@@ -105,7 +105,7 @@
             }
             if (
               menuItems.some(
-                (item) => item?.props?.label === "Retour \u00e0 RomM",
+                (item) => item?.props?.label === "Back to RomM",
               )
             ) {
               return inner;
@@ -113,14 +113,14 @@
             const menuItem = menuItems.find(isMenuItemElt);
             const newItem = react.createElement(MenuItemWrapper, {
               key: "astralemu-romm",
-              label: "Retour \u00e0 RomM",
+              label: "Back to RomM",
               onFocus: menuItem.props.onFocus,
               onClick: openRomM,
               useIconAsProp: !!menuItem.props.icon,
               MenuItemComponent: menuItem.type,
             });
             menuItems.push(newItem);
-            logN("Menu Patch", "Retour \u00e0 RomM added to the Steam menu");
+            logN("Menu Patch", "Back to RomM added to the Steam menu");
             return inner;
           },
         );
