@@ -78,6 +78,40 @@
     return link;
   }
 
+  // The button joins the page's action bar as one more round button, carrying
+  // the classes and scoping attributes of its neighbours. It stays floating while
+  // no bar is found, so a RomM release that renames it does not lose the button.
+  // The page can draw or redraw the bar at any time, hence the repeated call.
+  function dock(element) {
+    var bar = document.querySelector(".game-actions");
+    var model = bar && bar.querySelector(".r-game-btn");
+    if (!model || element.parentNode === bar) {
+      return;
+    }
+    element.className = model.className.replace(
+      / ?r-game-btn--action-\S+/g,
+      "",
+    );
+    model.getAttributeNames().forEach(function (name) {
+      if (name.startsWith("data-v-")) {
+        element.setAttribute(name, "");
+      }
+    });
+    var glyph = model.querySelector(".mdi").cloneNode(true);
+    glyph.className = glyph.className.replace(
+      /mdi-[\w-]+/,
+      "mdi-gamepad-variant-outline",
+    );
+    element.style.cssText = "text-decoration:none";
+    element.textContent = "";
+    element.appendChild(glyph);
+    element.setAttribute("aria-label", "Open in Steam");
+    element.setAttribute("title", "Open in Steam");
+    // The spacer splits the game's actions from its ratings: stay on the
+    // actions' side. Without one, this appends.
+    bar.insertBefore(element, bar.querySelector(".game-actions__spacer"));
+  }
+
   function refresh() {
     var romId = currentRomId();
     var existing = document.querySelector("[data-astralemu-steam]");
@@ -114,6 +148,7 @@
         var element = button(appId);
         element.dataset.astralemuRom = romId;
         document.body.appendChild(element);
+        dock(element);
       })
       .catch(function () {
         /* a missing map hides the button, nothing else */
@@ -125,6 +160,10 @@
     refresh();
     var last = window.location.pathname;
     setInterval(function () {
+      var docked = document.querySelector("[data-astralemu-steam]");
+      if (docked && currentRomId()) {
+        dock(docked);
+      }
       if (window.location.pathname !== last) {
         last = window.location.pathname;
         refresh();
