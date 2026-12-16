@@ -91,6 +91,13 @@ installs a **Retour \u00e0 RomM** entry in Steam's own menu.
 A reverse proxy in front (Traefik or any other) publishes this one service;
 nothing else needs a route.
 
+Two doors protect the stream, and both are deliberate. The RomM session decides
+who may reach `/steam/` at all; the bridge then asks for its own account, once
+per browser (its first visit creates the administrator). Splitting them means the
+bridge can never be entered by a header alone: it trusts no identity header, so
+reaching it directly gives no shortcut. In this compose the bridge has no
+published port at all, so the only way in is through the front door.
+
 ### Pairing the browser session with Sunshine (once)
 
 The bridge speaks Moonlight to Sunshine; the first time, the two must trust each
