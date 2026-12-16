@@ -104,9 +104,7 @@
               return inner;
             }
             if (
-              menuItems.some(
-                (item) => item?.props?.label === "Back to RomM",
-              )
+              menuItems.some((item) => item?.props?.label === "Back to RomM")
             ) {
               return inner;
             }

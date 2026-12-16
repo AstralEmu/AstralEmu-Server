@@ -146,12 +146,12 @@ test("adds the item to the menu and restores the menu on dismount", () => {
 
   const added = items.at(-1);
   assert.equal(added.props.key, "astralemu-romm");
-  assert.equal(added.props.label, "Retour \u00e0 RomM");
+  assert.equal(added.props.label, "Back to RomM");
   assert.equal(added.props.useIconAsProp, true);
   assert.equal(added.props.MenuItemComponent, items[INVALID_ITEMS.length].type);
   const rendered = added.type(added.props);
   assert.equal(rendered.type, items[INVALID_ITEMS.length].type);
-  assert.equal(rendered.props.label, "Retour \u00e0 RomM");
+  assert.equal(rendered.props.label, "Back to RomM");
   assert.equal(rendered.props.icon.type.name, "PluginIcon");
   const svg = rendered.props.icon.type({ size: 24, style: { color: "red" } });
   assert.equal(svg.type, "svg");
@@ -187,7 +187,7 @@ test("keeps an item that is already there and the alternate menu", () => {
   });
   const alternate = { type: "alternate" };
   const menuReturn = { type: orig, alternate };
-  const items = [{}, menuItem("Retour \u00e0 RomM")];
+  const items = [{}, menuItem("Back to RomM")];
   const { plugin } = load({ menuNode: { return: menuReturn }, items });
   assert.equal(alternate.type, menuReturn.type);
   menuReturn.type({});

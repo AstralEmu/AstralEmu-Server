@@ -26,7 +26,7 @@ test("adds the way home to the page", () => {
   const link = document.getElementById("astralemu-back");
   assert.ok(link);
   assert.equal(link.tagName, "a");
-  assert.equal(link.textContent, "Retour \u00e0 RomM");
+  assert.equal(link.textContent, "Back to RomM");
   assert.equal(link.href, "/");
   assert.equal(link.parentNode, document.body);
   assert.match(link.style.cssText, /^position:fixed;top:12px;right:12px;/);
