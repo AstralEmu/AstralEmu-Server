@@ -140,6 +140,17 @@ def shortcut_id(exe, name):
     return zlib.crc32((exe + name).encode("utf-8")) | 0x80000000
 
 
+def write_map_only(profiles):
+    """The --map-only entry point: refresh the map, never the shortcut file."""
+    try:
+        write_map_file(profiles, os.environ.get("ASTRALEMU_MAP",
+                                        "/var/lib/astralemu/steam-map.json"))
+    except OSError as error:
+        print("astralemu-shortcuts: map not written: %s" % error, file=sys.stderr)
+        return 1
+    return 0
+
+
 def write_map_file(profiles, path):
     """game file -> Steam app id, so a web page can offer to start that game."""
     mapping = {}
@@ -170,9 +181,13 @@ def write_map_file(profiles, path):
     os.replace(tmp, path)
 
 
-def main():
-    if subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "steam"],
-                      capture_output=True).returncode == 0:
+def main(argv):
+    # --map-only: refresh the game -> app id map the front door reads, from the
+    # shortcut file as it stands. Safe while Steam runs: it rewrites nothing there,
+    # a file Steam is holding, only a separate JSON the web server reads.
+    map_only = "--map-only" in argv
+    if not map_only and subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "steam"],
+                                        capture_output=True).returncode == 0:
         print("astralemu-shortcuts: Steam is running, its shortcut file would be overwritten",
               file=sys.stderr)
         return 0
@@ -180,6 +195,8 @@ def main():
     if not profiles:
         print("astralemu-shortcuts: no Steam profile yet", file=sys.stderr)
         return 0
+    if map_only:
+        return write_map_only(profiles)
     known = known_systems()
     ruled = rules_systems()
     wanted = []
@@ -259,4 +276,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

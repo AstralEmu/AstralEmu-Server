@@ -295,7 +295,7 @@ def test_main_adds_shortcuts_and_map(
     map_path = tmp_path / "map.json"
     monkeypatch.setenv("ASTRALEMU_MAP", str(map_path))
 
-    assert shortcuts.main() == 0
+    assert shortcuts.main([]) == 0
 
     _data, root = shortcuts.read_shortcuts(str(profile))
     assert len(root) == 2
@@ -317,7 +317,7 @@ def test_main_adds_shortcuts_and_map(
     assert "1 shortcuts added" in capsys.readouterr().out
 
     (roms / "switch" / "Later.nsp").write_text("", encoding="utf-8")
-    assert shortcuts.main() == 0
+    assert shortcuts.main([]) == 0
     _data, root = shortcuts.read_shortcuts(str(profile))
     assert len(root) == 3
     assert backup.read_bytes() == original
@@ -330,7 +330,7 @@ def test_main_refuses_while_steam_runs(
     capsys: pytest.CaptureFixture,
 ) -> None:
     configure(shortcuts, monkeypatch, tmp_path, pgrep=0)
-    assert shortcuts.main() == 0
+    assert shortcuts.main([]) == 0
     assert "Steam is running" in capsys.readouterr().err
 
 
@@ -341,7 +341,7 @@ def test_main_reports_a_missing_profile(
     capsys: pytest.CaptureFixture,
 ) -> None:
     configure(shortcuts, monkeypatch, tmp_path)
-    assert shortcuts.main() == 0
+    assert shortcuts.main([]) == 0
     assert "no Steam profile yet" in capsys.readouterr().err
 
 
@@ -354,7 +354,7 @@ def test_main_stops_when_the_library_cache_is_missing(
     (roms / "switch").mkdir(parents=True)
     (roms / "switch" / "Game.nsp").write_text("", encoding="utf-8")
     write_profile(shortcuts, tmp_path / "Steam/userdata/1/config/shortcuts.vdf", [])
-    assert shortcuts.main() == 0
+    assert shortcuts.main([]) == 0
 
 
 def test_main_stops_when_the_roms_directory_is_absent(
@@ -364,7 +364,7 @@ def test_main_stops_when_the_roms_directory_is_absent(
     write_cache(shortcuts, tmp_path, ["ps2"])
     write_rules(shortcuts, tmp_path, ["switch"])
     write_profile(shortcuts, tmp_path / "Steam/userdata/1/config/shortcuts.vdf", [])
-    assert shortcuts.main() == 0
+    assert shortcuts.main([]) == 0
 
 
 def test_main_stops_when_no_system_matches_the_rules(
@@ -376,7 +376,7 @@ def test_main_stops_when_no_system_matches_the_rules(
     (tmp_path / "roms" / "ps2").mkdir(parents=True)
     (tmp_path / "roms" / "ps2" / "Known.iso").write_text("", encoding="utf-8")
     write_profile(shortcuts, tmp_path / "Steam/userdata/1/config/shortcuts.vdf", [])
-    assert shortcuts.main() == 0
+    assert shortcuts.main([]) == 0
 
 
 def test_main_skips_a_profile_without_a_template(
@@ -391,7 +391,7 @@ def test_main_skips_a_profile_without_a_template(
     profile = tmp_path / "Steam/userdata/1/config/shortcuts.vdf"
     write_profile(shortcuts, profile, [])
     original = profile.read_bytes()
-    assert shortcuts.main() == 0
+    assert shortcuts.main([]) == 0
     assert profile.read_bytes() == original
 
 
@@ -410,7 +410,7 @@ def test_main_leaves_a_profile_that_does_not_round_trip(
     profile = tmp_path / "Steam/userdata/1/config/shortcuts.vdf"
     write_profile(shortcuts, profile, [])
     monkeypatch.setattr(shortcuts, "write_map", lambda fields: b"not canonical")
-    assert shortcuts.main() == 0
+    assert shortcuts.main([]) == 0
     assert "does not round-trip" in capsys.readouterr().err
 
 
@@ -441,7 +441,7 @@ def test_main_skips_unreadable_profiles(
         lambda pattern: [str(missing), str(bad), str(valid), str(second)],
     )
     monkeypatch.setenv("ASTRALEMU_MAP", str(tmp_path / "map.json"))
-    assert shortcuts.main() == 0
+    assert shortcuts.main([]) == 0
     err = capsys.readouterr().err
     assert "left alone" in err
     assert "unreadable for the map" in err
@@ -465,7 +465,7 @@ def test_main_warns_when_the_map_cannot_be_written(
     blocker = tmp_path / "blocker"
     blocker.write_text("", encoding="utf-8")
     monkeypatch.setenv("ASTRALEMU_MAP", str(blocker / "map.json"))
-    assert shortcuts.main() == 0
+    assert shortcuts.main([]) == 0
     assert "map not written" in capsys.readouterr().err
 
 
@@ -480,3 +480,49 @@ def test_script_entrypoint_runs_main(
         runpy.run_path(str(SHORTCUTS), run_name="__main__")
     assert excinfo.value.code == 0
     assert "no Steam profile yet" in capsys.readouterr().err
+
+
+def test_map_only_refreshes_the_map_while_steam_runs(
+    shortcuts: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """--map-only must not touch the shortcut file, so it works with Steam up."""
+    configure(shortcuts, monkeypatch, tmp_path, pgrep=0)
+    write_profile(
+        shortcuts,
+        tmp_path / "Steam/userdata/1/config/shortcuts.vdf",
+        [
+            (
+                0x00,
+                "0",
+                shortcut_fields("A - Retro Library", 4000000001, "switch2 '/g/a.nup'"),
+            )
+        ],
+    )
+    target = tmp_path / "map.json"
+    monkeypatch.setenv("ASTRALEMU_MAP", str(target))
+    before = (tmp_path / "Steam/userdata/1/config/shortcuts.vdf").read_bytes()
+
+    assert shortcuts.main(["--map-only"]) == 0
+
+    assert json.loads(target.read_text(encoding="utf-8")) == {
+        "switch2/a.nup": 4000000001,
+        "a.nup": 4000000001,
+    }
+    assert (tmp_path / "Steam/userdata/1/config/shortcuts.vdf").read_bytes() == before
+
+
+def test_map_only_reports_an_unwritable_map(
+    shortcuts: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A map that cannot be written is an error the caller can see, never a silent pass."""
+    configure(shortcuts, monkeypatch, tmp_path)
+    write_profile(
+        shortcuts,
+        tmp_path / "Steam/userdata/1/config/shortcuts.vdf",
+        [(0x00, "0", shortcut_fields("A", 1, "switch2 '/g/a.nup'"))],
+    )
+    blocker = tmp_path / "blocker"
+    blocker.write_text("not a directory", encoding="utf-8")
+    monkeypatch.setenv("ASTRALEMU_MAP", str(blocker / "map.json"))
+
+    assert shortcuts.main(["--map-only"]) == 1
