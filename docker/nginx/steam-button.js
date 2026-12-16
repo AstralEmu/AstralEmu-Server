@@ -49,11 +49,12 @@
   }
 
   // Steam's shortcut file holds a 32-bit shortcut id; what steam:// starts a
-  // non-Steam shortcut with is its 64-bit game id, the shortcut id shifted up
-  // by 32 bits. Proven on the box: 2461674414 -> 10572811101529964544 starts
-  // the shortcut, while the 32-bit id alone does nothing.
+  // non-Steam shortcut with is its 64-bit game id: the shortcut id in the high
+  // word, and 0x02000000 in the low one (the type marker of a shortcut).
+  // Proven on the box: 2919990727 -> 12541264677121818624 launches RetroArch
+  // through the shortcut, and the same id shifted without the marker does not.
   function gameId(shortcutId) {
-    return (BigInt(shortcutId) * 4294967296n).toString();
+    return ((BigInt(shortcutId) << 32n) | 0x02000000n).toString();
   }
 
   function button(appId) {
