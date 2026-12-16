@@ -2,28 +2,30 @@
  *
  * RomM has no theming of its own (upstream issues #2293, #2656), so the theme
  * is plain CSS bound to the variables RomM already uses (--r-color-*), served
- * from the same origin. Nothing in RomM changes; the values are the Astraloid
- * brand: midnight blue primary and logo yellow secondary, on the dark surface
- * RomM already draws. */
+ * from the same origin. Nothing in RomM changes.
+ *
+ * The palette is Astraloid's own, read from its logo (overlay/branding/
+ * logo_couleur.svg of AstralEmu/Astraloid): the gold ramp #F2D974 -> #F7E8A0
+ * -> #FAF0C8 -> #FDF8E0, with the grey ramp of logo_gris.svg for quiet
+ * surfaces. No colour is invented here. */
 
 :root,
 .r-app,
 .r-theme-dark {
-    --r-color-brand-primary: #3c54c1;
-    --r-color-brand-primary-hover: #4a63d4;
-    --r-color-brand-primary-pressed: #32479f;
-    --r-color-brand-primary-solid: #3c54c1;
-    --r-color-brand-on-primary: #ffffff;
-    --r-color-brand-secondary: #f2d974;
-    --r-color-brand-secondary-hover: #f7e8a0;
-    --r-color-brand-secondary-pressed: #e8c94f;
+    --r-color-brand-primary: #f2d974;
+    --r-color-brand-primary-hover: #f7e8a0;
+    --r-color-brand-primary-pressed: #e8c94f;
+    --r-color-brand-primary-solid: #f2d974;
+    --r-color-brand-on-primary: #0b0f14;
+    --r-color-brand-secondary: #f7e8a0;
+    --r-color-brand-secondary-hover: #faf0c8;
+    --r-color-brand-secondary-pressed: #f2d974;
     --r-color-brand-accent: #f2d974;
-    --r-color-brand-accent-hover: #f7e8a0;
+    --r-color-brand-accent-hover: #fdf8e0;
     --r-color-focus: #f2d974;
 }
 
-/* The logo yellow is for accents and highlights; the primary stays the
- * midnight blue wherever RomM paints a filled control with it. */
+/* A filled control takes the gold with dark text: the logo's own contrast. */
 .r-app .r-button--primary,
 .r-app [data-variant="primary"],
 .r-app button.bg-brand-primary {
@@ -31,11 +33,10 @@
     color: var(--r-color-brand-on-primary);
 }
 
-/* Sidebar and top bar take a hint of the brand without hiding RomM's own
- * elevation and contrast rules. */
+/* Quiet separators take the grey ramp, never a colour RomM did not choose. */
 .r-sidebar,
 .r-app aside {
-    border-right-color: #3c54c1;
+    border-right-color: #6e6e6e;
 }
 
 .r-app a:hover,
