@@ -25,8 +25,11 @@
     return link;
   }
 
+  // Inside RomM's Access tab, RomM's own header is the way home.
+  var framed = typeof window !== "undefined" && window.self !== window.top;
+
   function apply() {
-    if (document.getElementById(ID) || !document.body) {
+    if (framed || document.getElementById(ID) || !document.body) {
       return;
     }
     document.body.appendChild(build());

@@ -82,8 +82,8 @@ test("adds the two entries to RomM's menu", () => {
       link.parts[".mdi"].className,
     ]),
     [
-      ["Steam", "/steam/", "r-icon mdi mdi-gamepad-variant-outline"],
-      ["Access", "/access/", "r-icon mdi mdi-monitor"],
+      ["Steam", "/steam", "r-icon mdi mdi-gamepad-variant-outline"],
+      ["Access", "/access", "r-icon mdi mdi-monitor"],
     ],
   );
   for (const link of added) {

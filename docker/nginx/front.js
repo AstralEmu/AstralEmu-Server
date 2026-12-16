@@ -1,0 +1,295 @@
+// The front door's behaviour on RomM's own pages. RomM is never modified.
+//
+// Play on the server: every "play" of RomM starts the game on the streaming box
+// and lands on the Steam tab; a game page without a Play button gets one.
+// Tabs: /steam and /access are RomM pages with the raw page framed over their
+// content (the menu entries themselves come from romm-nav.js).
+(function () {
+  "use strict";
+
+  var LAUNCH_URL = "/_astralemu/launch";
+  var PLAYER = /^\/rom\/(\d+)\/(?:ejs|jsdos|pico8|easyrpg|ruffle|stream)\/?$/;
+  var GAME = /^\/rom\/(\d+)\/?$/;
+  var MARK = "data-astralemu-play";
+  var ENTRY = "[data-astralemu-nav]";
+  var FRAMED = "astralemu-framed";
+  var REVEAL = "astralemu-reveal";
+  var ALLOW =
+    "fullscreen; gamepad; microphone; autoplay; clipboard-read; clipboard-write";
+  var TABS = {
+    "/steam": { title: "Steam", page: "/steampage/" },
+    "/access": { title: "Access", page: "/accesspage/" },
+  };
+  var busy = false;
+
+  function current() {
+    return window.location.pathname.replace(/\/$/, "");
+  }
+
+  // Moves inside RomM without reloading it: the entry carries the fields RomM's
+  // router keeps in the history state, and popstate makes the router follow.
+  function open(path, replace) {
+    if (current() === path) {
+      return;
+    }
+    var previous = window.history.state || {};
+    var state = Object.assign({}, previous, {
+      back: replace ? previous.back : previous.current,
+      current: path,
+      forward: null,
+      replaced: Boolean(replace),
+      position: (previous.position || 0) + (replace ? 0 : 1),
+    });
+    window.history[replace ? "replaceState" : "pushState"](state, "", path);
+    window.dispatchEvent(
+      new window.PopStateEvent("popstate", { state: state }),
+    );
+  }
+
+  function notice(text, failed) {
+    var box = document.getElementById("astralemu-notice");
+    if (box) {
+      box.remove();
+    }
+    if (!text) {
+      return;
+    }
+    box = document.createElement("div");
+    box.id = "astralemu-notice";
+    box.setAttribute("role", failed ? "alert" : "status");
+    box.textContent = text;
+    if (failed) {
+      var close = document.createElement("button");
+      close.textContent = "Close";
+      close.addEventListener("click", function () {
+        box.remove();
+      });
+      box.appendChild(close);
+    }
+    document.body.appendChild(box);
+  }
+
+  function answer(response) {
+    return response
+      .json()
+      .catch(function () {
+        return {};
+      })
+      .then(function (body) {
+        if (!response.ok) {
+          throw new Error(body.error || "error " + response.status);
+        }
+        return body;
+      });
+  }
+
+  function launch(romId) {
+    if (busy) {
+      return;
+    }
+    busy = true;
+    notice("Starting the game on the server...");
+    fetch("/api/roms/" + romId, { credentials: "same-origin" })
+      .then(answer)
+      .then(function (rom) {
+        return fetch(LAUNCH_URL, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            platform: rom.platform_fs_slug || rom.platform_slug,
+            file: rom.fs_name,
+          }),
+        }).then(answer);
+      })
+      .then(function () {
+        notice(null);
+        open("/steam");
+      })
+      .catch(function (error) {
+        notice("The game did not start: " + error.message, true);
+      })
+      .then(function () {
+        busy = false;
+      });
+  }
+
+  // Whatever pressed Play (button, card, list row, menu, address bar), RomM
+  // goes to a player route. It goes back to the game page and the server plays.
+  function takeOver() {
+    var match = window.location.pathname.match(PLAYER);
+    if (match) {
+      open("/rom/" + match[1], true);
+      launch(match[1]);
+    }
+  }
+
+  // The added button wears the classes and scoping attributes of RomM's own.
+  function playButton(model, romId) {
+    var button = document.createElement("button");
+    var size = /r-game-btn--(?:x-small|small|default|large|x-large)\b/.exec(
+      model.className,
+    );
+    button.className = [
+      "r-game-btn",
+      size ? size[0] : "r-game-btn--default",
+      "r-game-btn--emphasized",
+      "r-game-btn--action-play",
+      "r-game-btn--labelled",
+    ].join(" ");
+    model.getAttributeNames().forEach(function (name) {
+      if (name.startsWith("data-v-")) {
+        button.setAttribute(name, "");
+      }
+    });
+    button.setAttribute("type", "button");
+    button.setAttribute("aria-label", "Play");
+    button.setAttribute(MARK, romId);
+    var glyph = document.createElement("i");
+    glyph.className = "r-icon mdi mdi-play";
+    var label = document.createElement("span");
+    label.className = "r-game-btn__label";
+    label.textContent = "Play";
+    button.appendChild(glyph);
+    button.appendChild(label);
+    button.addEventListener("click", function () {
+      launch(romId);
+    });
+    return button;
+  }
+
+  function complete() {
+    var match = window.location.pathname.match(GAME);
+    var added = document.querySelector("[" + MARK + "]");
+    var bar = document.querySelector(".game-actions");
+    var own =
+      bar &&
+      Array.from(
+        bar.querySelectorAll(
+          ".r-game-btn--action-play, .r-game-btn--action-stream",
+        ),
+      ).some(function (button) {
+        return button !== added;
+      });
+    var wanted = match && bar && !own ? match[1] : null;
+    if (added && added.getAttribute(MARK) === wanted) {
+      return;
+    }
+    if (added) {
+      added.remove();
+    }
+    var model = wanted && bar.querySelector(".r-game-btn");
+    if (model) {
+      bar.insertBefore(playButton(model, wanted), bar.firstChild);
+    }
+  }
+
+  function reveal(shown) {
+    document.documentElement.classList.toggle(REVEAL, shown);
+  }
+
+  // The header hides over the frame and comes back at the top edge. Keyboard and
+  // gamepad input go to whatever has the focus: give it to the frame.
+  function frame(path) {
+    var box = document.createElement("div");
+    box.id = "astralemu-frame";
+    box.setAttribute("data-path", path);
+    var page = document.createElement("iframe");
+    page.setAttribute("src", TABS[path].page);
+    page.setAttribute("title", TABS[path].title);
+    page.setAttribute("allow", ALLOW);
+    page.setAttribute("allowfullscreen", "");
+    var edge = document.createElement("div");
+    edge.id = "astralemu-edge";
+    function into() {
+      reveal(false);
+      page.focus();
+    }
+    page.addEventListener("load", into);
+    page.addEventListener("pointerenter", into);
+    ["pointerenter", "pointerdown"].forEach(function (name) {
+      edge.addEventListener(name, function () {
+        reveal(true);
+      });
+    });
+    box.appendChild(page);
+    box.appendChild(edge);
+    return box;
+  }
+
+  // Changes the page only when something is due, so that it does not feed the
+  // observer that calls it.
+  function show() {
+    var path = current();
+    var box = document.getElementById("astralemu-frame");
+    // No header means no RomM session yet (login page): nothing to frame.
+    var due = TABS[path] && document.querySelector(".r-nav-bar") ? path : null;
+    if ((box ? box.getAttribute("data-path") : null) === due) {
+      return;
+    }
+    if (box) {
+      box.remove();
+    }
+    if (due) {
+      document.body.appendChild(frame(due));
+      document.title = TABS[due].title;
+    } else {
+      reveal(false);
+    }
+    document.documentElement.classList.toggle(FRAMED, Boolean(due));
+    // The page under the frame must not take the focus back.
+    var main = document.getElementById("r-main");
+    if (main) {
+      main.inert = Boolean(due);
+    }
+    Array.from(document.querySelectorAll(ENTRY)).forEach(function (link) {
+      link.classList.toggle(
+        "r-segmented-control__btn--active",
+        link.getAttribute("href") === due,
+      );
+    });
+  }
+
+  function changed() {
+    takeOver();
+    complete();
+    show();
+  }
+
+  function start() {
+    changed();
+    new MutationObserver(function () {
+      complete();
+      show();
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  // RomM is a single-page app: its navigations only show in the history calls.
+  ["pushState", "replaceState"].forEach(function (name) {
+    var original = window.history[name];
+    window.history[name] = function () {
+      original.apply(window.history, arguments);
+      changed();
+    };
+  });
+  window.addEventListener("popstate", changed);
+  // A menu entry is a copy of a link: without this it would reload the page. A
+  // modified click still opens a new browser tab.
+  document.addEventListener(
+    "click",
+    function (event) {
+      var link = event.target.closest(ENTRY);
+      if (!link || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+      event.preventDefault();
+      open(link.getAttribute("href"));
+    },
+    true,
+  );
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start);
+  } else {
+    start();
+  }
+})();

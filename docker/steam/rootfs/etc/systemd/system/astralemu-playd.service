@@ -1,0 +1,10 @@
+[Unit]
+Description=Start the games RomM asks for (socket for the front door)
+
+[Service]
+User=steamheadless
+Environment=HOME=/home/steamheadless
+EnvironmentFile=-/run/steam-headless/environment
+ExecStart=/usr/bin/python3 -B /usr/local/bin/astralemu-play --serve
+Restart=on-failure
+RestartSec=5

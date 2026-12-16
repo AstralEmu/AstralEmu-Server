@@ -217,8 +217,8 @@ services:
       - ${ROMM_LIBRARY_DIR:-./data/library}/bios:/home/steamheadless/Emulation/bios
       - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/.X11-unix:/tmp/.X11-unix
       - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/pulse:/tmp/pulse
-      # Game file -> Steam app id, written by astralemu-shortcuts and served
-      # by the front door for the "Open in Steam" button.
+      # Shared with the front door: the game file -> Steam app id map, and the
+      # socket through which RomM's Play button starts games.
       - astralemu-shared:/var/lib/astralemu
 
   # The WebRTC Moonlight bridge: Sunshine keeps encoding on the GPU, this
@@ -230,9 +230,9 @@ services:
     environment:
       BIND_ADDRESS: 0.0.0.0:8080
       # Served under the same path by the front door. No trailing slash: with
-      # one this build answers the page but serves no asset (/steam/index.js
+      # one this build answers the page but serves no asset (/steampage/index.js
       # 404), which leaves a blank screen.
-      PATH_PREFIX: /steam
+      PATH_PREFIX: /steampage
       WEBRTC_PORT_RANGE: ${MOONLIGHT_PORT_RANGE:-40000:40100}
       # The address browsers must reach for the media: the host's LAN/Internet
       # address, or a DNS name. Empty keeps the default ICE servers only.
@@ -246,7 +246,7 @@ services:
       # The WebRTC media path: the range must match WEBRTC_PORT_RANGE.
       - "${MOONLIGHT_PORT_RANGE_PUBLISH:-40000-40100:40000-40100}/udp"
 
-  # The front door: RomM and /steam/ on one origin, so any reverse proxy in
+  # The front door: RomM and the stream on one origin, so any reverse proxy in
   # front of it (Traefik or other) only publishes this one port/path.
   nginx:
     image: ${ASTRALEMU_NGINX_IMAGE:-astralemu/nginx:local}
@@ -262,12 +262,14 @@ services:
       SHUI_USERNAME: ${SHUI_USERNAME:-steamheadless}
       SHUI_PASSWORD: ${USER_PASSWORD:?set USER_PASSWORD}
       MOONLIGHT_USER: ${MOONLIGHT_USER:-astralemu}
+      # The application the Steam tab opens (see sunshine-apps).
+      SUNSHINE_GAMING_APP: ${SUNSHINE_GAMING_APP:-Steam Big Picture}
     depends_on:
       - romm
       - moonlight
     volumes:
-      # Written by astralemu-shortcuts in the steam service: game file ->
-      # app id, so the game page can offer "Open in Steam". Mounted UNDER the
+      # Written by the steam service: the app id map and the socket of the
+      # endpoint that starts games. Mounted UNDER the
       # folder the image uses for its own files, never over it: a volume on
       # /usr/share/astralemu would hide the CSS/JS the image ships.
       - astralemu-shared:/usr/share/astralemu/map:ro

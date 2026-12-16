@@ -80,3 +80,62 @@
 .r-app .r-link:hover {
     color: var(--r-color-brand-accent);
 }
+
+/* The Steam and Access tabs: the raw page fills the window under RomM's header,
+   which slides back in from the top edge. */
+#astralemu-frame {
+  position: fixed;
+  inset: 0;
+  z-index: 99;
+  background: #000;
+}
+
+#astralemu-frame iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+#astralemu-edge {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 8px;
+}
+
+/* Without its own stacking level the header can sit above the frame. */
+html.astralemu-framed .r-app-shell__body {
+  z-index: auto;
+}
+
+html.astralemu-framed #r-main {
+  visibility: hidden;
+}
+
+html.astralemu-framed .r-nav-bar {
+  transform: translateY(-100%);
+  background: var(--r-glass-bar-bg);
+  transition: transform 0.2s ease-out;
+}
+
+html.astralemu-framed.astralemu-reveal .r-nav-bar {
+  transform: none;
+}
+
+#astralemu-notice {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 2147483000;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  max-width: 90vw;
+  padding: 12px 20px;
+  border-radius: 12px;
+  color: var(--r-color-brand-on-primary);
+  background: var(--r-color-brand-primary);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+}

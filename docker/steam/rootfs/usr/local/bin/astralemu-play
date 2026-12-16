@@ -1,0 +1,364 @@
+#!/usr/bin/env python3
+"""Start on the streaming box the game a visitor asked for in RomM.
+
+Three roles in one file:
+
+--serve     the endpoint the front door calls (a unix socket in the volume
+            shared with it, so no network port is opened).
+--install   before Steam starts: add the one fixed non-Steam shortcut.
+(no option) what that shortcut runs: start the requested game.
+
+Gaming Mode only shows the windows of a Steam app, so every game goes through
+the same shortcut and Steam never has to restart to learn a new one.
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import socketserver
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler
+from urllib.parse import urlsplit
+
+HOME = os.environ.get("HOME", "/home/steamheadless")
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATE = os.path.join(HOME, ".local/share/astralemu")
+BIN = os.path.join(STATE, "bin")
+REQUEST = os.path.join(STATE, "play-request.json")
+RUNTIME = "/run/steam-headless"
+IGNORED = {"metadata.txt", "systeminfo.txt"}
+ADDON_DIRS = {"update", "dlc"}
+# Preferred first: a playlist or a sheet stands for the files it lists.
+CONTAINERS = (".m3u", ".cue", ".gdi")
+SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+LOCK = threading.Lock()
+
+
+def setting(name, default):
+    return os.environ.get(name, default)
+
+
+def play_name():
+    return setting("ASTRALEMU_PLAY_NAME", "AstralEmu Play")
+
+
+class PlayError(Exception):
+    """A request that cannot be honoured, with the reason shown to the visitor."""
+
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+
+
+def tool(name):
+    """The copy in the session home when there is one, else the image's."""
+    path = os.path.join(BIN, name)
+    return path if os.access(path, os.X_OK) else os.path.join(HERE, name)
+
+
+def shortcuts_module():
+    loader = importlib.machinery.SourceFileLoader(
+        "astralemu_shortcuts", os.path.join(HERE, "astralemu-shortcuts"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def platform_aliases():
+    """RomM slug -> EmuDeck folder, read from the script that builds the view."""
+    with open(os.path.join(HERE, "romm-library-link"), encoding="utf-8") as handle:
+        block = re.search(r"declare -A alias=\((.*?)\n\)", handle.read(), re.S)
+    return dict(re.findall(r"\[([^\]]+)\]=(\S+)", block.group(1)))
+
+
+def extensions_of(folder):
+    """The extensions EmuDeck declares for a system, empty when it declares none."""
+    try:
+        with open(os.path.join(folder, "metadata.txt"), encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("extensions:"):
+                    return {"." + e.strip().lstrip(".").lower()
+                            for e in line.split(":", 1)[1].split(",") if e.strip()}
+    except OSError:
+        pass
+    return set()
+
+
+def pick_in_folder(folder, extensions):
+    """The file to start inside a game folder (updates and DLC left out)."""
+    found = []
+    for base, dirs, files in os.walk(folder):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d.lower() not in ADDON_DIRS]
+        for name in files:
+            if name in IGNORED or name.startswith("."):
+                continue
+            suffix = os.path.splitext(name)[1].lower()
+            if extensions and suffix not in extensions:
+                continue
+            found.append(os.path.join(base, name))
+    if not found:
+        raise PlayError(422, "no file this system can start in this game folder")
+    for suffix in CONTAINERS:
+        preferred = sorted(p for p in found if p.lower().endswith(suffix))
+        if preferred:
+            return preferred[0]
+    return sorted(found)[0]
+
+
+def within(path, root):
+    return os.path.realpath(path).startswith(os.path.realpath(root) + os.sep)
+
+
+def resolve_game(platform, name):
+    """(system, path) of the game, never outside the ROM folders."""
+    if not isinstance(platform, str) or not SLUG.match(platform):
+        raise PlayError(400, "invalid platform")
+    if (not isinstance(name, str) or not name or name.startswith(".")
+            or "/" in name or "\0" in name):
+        raise PlayError(400, "invalid file name")
+    system = platform_aliases().get(platform, platform)
+    view = os.path.join(HOME, "Emulation/roms")
+    romm = setting("ROMM_ROMS_DIR", "") or os.path.join(HOME, "Emulation/romm")
+    for root, folder in ((view, system), (romm, platform)):
+        path = os.path.join(root, folder, name)
+        if not os.path.exists(path):
+            continue
+        # A link may only lead to another place inside the ROM folders.
+        if not (within(path, view) or within(path, romm)):
+            raise PlayError(400, "the game is outside the ROM folders")
+        if os.path.isdir(path):
+            path = pick_in_folder(path, extensions_of(os.path.join(root, folder)))
+        return system, path
+    raise PlayError(404, "the game is not on the streaming box yet")
+
+
+def check_emulator(system, path):
+    result = subprocess.run([tool("astralemu-launch"), "--check", system, path],
+                            capture_output=True)
+    if result.returncode != 0:
+        raise PlayError(422, "no emulator on the streaming box for %s" % system)
+
+
+def profiles():
+    """The Steam accounts that have logged in on this box."""
+    base = os.path.join(HOME, ".local/share/Steam/userdata")
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        return []
+    return [os.path.join(base, n, "config") for n in names
+            if n.isdigit() and n != "0" and os.path.isdir(os.path.join(base, n, "config"))]
+
+
+def play_appid(vdf):
+    for folder in profiles():
+        try:
+            _data, root = vdf.read_shortcuts(os.path.join(folder, "shortcuts.vdf"))
+        except (OSError, vdf.VdfError):
+            continue
+        for _kind, _name, entry in root:
+            fields = {f[1]: f[2] for f in entry}
+            if fields.get("AppName") == play_name():
+                return fields["appid"]
+    raise PlayError(503, "the Steam shortcut is missing: restart Steam once")
+
+
+def game_pids(appid):
+    """Processes of the game the shortcut last started."""
+    marker = b"SteamAppId=%d" % appid
+    pids = []
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit() or int(entry) == os.getpid():
+            continue
+        try:
+            with open("/proc/%s/environ" % entry, "rb") as handle:
+                if marker in handle.read().split(b"\0"):
+                    pids.append(int(entry))
+        except OSError:
+            continue
+    return pids
+
+
+def send(pids, number):
+    for pid in pids:
+        try:
+            os.kill(pid, number)
+        except ProcessLookupError:
+            continue
+
+
+def stop_running(appid):
+    """Steam will not start a shortcut twice: end the previous game first."""
+    send(game_pids(appid), signal.SIGTERM)
+    deadline = time.monotonic() + float(setting("ASTRALEMU_STOP_SECONDS", "10"))
+    while game_pids(appid):
+        if time.monotonic() > deadline:
+            send(game_pids(appid), signal.SIGKILL)
+            return
+        time.sleep(0.2)
+
+
+def switch_session():
+    """Gaming Mode first: switching later would restart Steam and end the game."""
+    command = shlex.split(setting(
+        "ASTRALEMU_SESSION_SWITCH",
+        "systemctl start steam-headless-session-switch@gaming.service"))
+    if command and subprocess.run(command, capture_output=True).returncode != 0:
+        raise PlayError(502, "the streaming box could not switch to Gaming Mode")
+
+
+def open_steam(appid):
+    """Ask the running client; the session's variables reach it through its files."""
+    session = os.path.join(RUNTIME, "session-environment")
+    if os.path.exists(os.path.join(RUNTIME, "gamescope-ready")):
+        session = os.path.join(RUNTIME, "gamescope-environment")
+    url = "steam://rungameid/%d" % ((appid << 32) | 0x02000000)
+    subprocess.Popen(
+        ["bash", "-c", 'set -a; [ -r "$1" ] && . "$1"; exec steam "$2"', "steam", session, url],
+        stdin=subprocess.DEVNULL, start_new_session=True)
+
+
+def play(platform, name):
+    system, path = resolve_game(platform, name)
+    check_emulator(system, path)
+    vdf = shortcuts_module()
+    with LOCK:
+        appid = play_appid(vdf)
+        switch_session()
+        stop_running(appid)
+        os.makedirs(STATE, exist_ok=True)
+        with open(REQUEST + ".tmp", "w", encoding="utf-8") as handle:
+            json.dump({"system": system, "path": path}, handle)
+        os.replace(REQUEST + ".tmp", REQUEST)
+        open_steam(appid)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def address_string(self):
+        return "door"
+
+    def reply(self, status, body):
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        try:
+            if self.path != "/launch":
+                raise PlayError(404, "unknown address")
+            # A page of another site cannot send a JSON body without the
+            # browser asking first, and its Origin is not ours.
+            origin = urlsplit(self.headers.get("Origin", "")).netloc
+            if not origin or origin != self.headers.get("Host"):
+                raise PlayError(403, "cross-site request refused")
+            if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                raise PlayError(400, "a JSON body is expected")
+            length = self.headers.get("Content-Length", "")
+            if not length.isdigit() or int(length) > 4096:
+                raise PlayError(400, "invalid request size")
+            try:
+                body = json.loads(self.rfile.read(int(length)))
+                platform, name = body["platform"], body["file"]
+            except (ValueError, KeyError, TypeError) as error:
+                raise PlayError(400, "invalid request") from error
+            play(platform, name)
+        except PlayError as error:
+            self.reply(error.status, {"error": str(error)})
+        except OSError as error:
+            print("astralemu-play: %s" % error, file=sys.stderr)
+            self.reply(500, {"error": "the streaming box failed to start the game"})
+        else:
+            self.reply(202, {"ok": True})
+
+
+class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
+def make_server():
+    path = setting("ASTRALEMU_PLAY_SOCKET", "/var/lib/astralemu/play.sock")
+    if os.path.exists(path):
+        os.unlink(path)
+    server = Server(path, Handler)
+    # The front door runs under another user, in another container; only the
+    # two containers that mount this volume can reach the socket.
+    os.chmod(path, int(setting("ASTRALEMU_PLAY_SOCKET_MODE", "666"), 8))
+    return server
+
+
+def install():
+    """The launchers in the home (Steam's runtime hides /usr) and the shortcut."""
+    os.makedirs(BIN, exist_ok=True)
+    for name in ("astralemu-play", "astralemu-launch"):
+        shutil.copy(os.path.join(HERE, name), os.path.join(BIN, name))
+    if subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "steam"],
+                      capture_output=True).returncode == 0:
+        print("astralemu-play: Steam is running, its shortcut file is left alone",
+              file=sys.stderr)
+        return 0
+    vdf = shortcuts_module()
+    exe = '"%s"' % os.path.join(BIN, "astralemu-play")
+    name = play_name()
+    for folder in profiles():
+        path = os.path.join(folder, "shortcuts.vdf")
+        root = []
+        if os.path.exists(path):
+            try:
+                data, root = vdf.read_shortcuts(path)
+            except (OSError, vdf.VdfError) as error:
+                print("astralemu-play: %s left alone (%s)" % (path, error), file=sys.stderr)
+                continue
+            if b"\x00shortcuts\x00" + vdf.write_map(root) + b"\x08" != data:
+                print("astralemu-play: %s does not round-trip, left alone" % path,
+                      file=sys.stderr)
+                continue
+        if any({f[1]: f[2] for f in entry}.get("AppName") == name for _, _, entry in root):
+            continue
+        root.append((0x00, str(len(root)), [
+            (0x02, "appid", vdf.shortcut_id(exe, name)),
+            (0x01, "AppName", name),
+            (0x01, "Exe", exe),
+            (0x01, "StartDir", '"%s"' % BIN),
+            (0x01, "LaunchOptions", ""),
+            (0x02, "LastPlayTime", 0),
+            (0x00, "tags", []),
+        ]))
+        vdf.write_shortcuts(path, root)
+    return 0
+
+
+def run_requested():
+    try:
+        with open(REQUEST, encoding="utf-8") as handle:
+            request = json.load(handle)
+        system, path = request["system"], request["path"]
+    except (OSError, ValueError, KeyError) as error:
+        print("astralemu-play: no game was requested (%s)" % error, file=sys.stderr)
+        return 1
+    launcher = tool("astralemu-launch")
+    os.execv(launcher, [launcher, system, path])
+
+
+def main(argv):
+    if "--install" in argv:
+        return install()
+    if "--serve" in argv:
+        with make_server() as server:
+            server.serve_forever()
+        return 0
+    return run_requested()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

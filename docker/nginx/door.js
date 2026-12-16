@@ -5,6 +5,31 @@ function moonlightUser() {
   return process.env.MOONLIGHT_USER || "";
 }
 
+// The bridge page is told which application to open; escaped for an attribute.
+function gamingApp() {
+  return (process.env.SUNSHINE_GAMING_APP || "Steam Big Picture")
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;");
+}
+
+// The raw pages are framed by RomM's tabs, and by nothing else: whatever the
+// upstream says about framing is replaced by "this origin only".
+function framing(r) {
+  const policy = r.headersOut["Content-Security-Policy"];
+  const directives = String(policy || "")
+    .split(";")
+    .map(function (d) {
+      return d.trim();
+    })
+    .filter(function (d) {
+      return d && !/^frame-ancestors\b/i.test(d);
+    });
+  directives.push("frame-ancestors 'self'");
+  r.headersOut["Content-Security-Policy"] = directives.join("; ");
+  r.headersOut["X-Frame-Options"] = "SAMEORIGIN";
+}
+
 function cookiePairs(headers) {
   return (headers["Set-Cookie"] || [])
     .map(function (c) {
@@ -50,7 +75,7 @@ async function sso(r) {
   }
   r.headersOut["Set-Cookie"] = session;
   r.headersOut["Cache-Control"] = "no-store";
-  r.return(302, "/access/");
+  r.return(302, "/accesspage/");
 }
 
-export default { sso, moonlightUser };
+export default { sso, moonlightUser, gamingApp, framing };

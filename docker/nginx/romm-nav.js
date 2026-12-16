@@ -1,17 +1,17 @@
 /* Two doors on RomM's own pages, added by the front door: the streaming box's
- * web UI (/access/) and the Moonlight session (/steam/). No fork, no RomM
+ * web UI (/access) and the Moonlight session (/steam). No fork, no RomM
  * change: nginx injects this file into every page. */
 (function () {
   "use strict";
   var MARK = "data-astralemu-nav";
   var ENTRIES = [
-    ["Steam", "/steam/", "mdi-gamepad-variant-outline"],
-    ["Access", "/access/", "mdi-monitor"],
+    ["Steam", "/steam", "mdi-gamepad-variant-outline"],
+    ["Access", "/access", "mdi-monitor"],
   ];
 
   // The entries join RomM's own menu as copies of one of its links, so they
-  // carry its style in every theme. A copy has no router listener: it loads the
-  // page, which is what a destination outside RomM needs.
+  // carry its style in every theme. A copy has no router listener: front.js
+  // turns its click into a move inside RomM.
   function entry(model, label, href, icon) {
     var link = model.cloneNode(true);
     link.classList.remove(

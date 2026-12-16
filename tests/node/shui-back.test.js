@@ -34,6 +34,30 @@ test("adds the way home to the page", () => {
   assert.equal(instances[0].target, document.documentElement);
 });
 
+test("adds nothing inside RomM's frame", () => {
+  const { document } = makeDocument();
+  const { FakeMutationObserver } = makeObserver();
+  runScript(SCRIPT, {
+    document,
+    MutationObserver: FakeMutationObserver,
+    window: { self: {}, top: {} },
+  });
+  assert.equal(document.getElementById("astralemu-back"), null);
+});
+
+test("adds the way home to a top level page", () => {
+  const { document } = makeDocument();
+  const { FakeMutationObserver } = makeObserver();
+  const window = {};
+  window.self = window.top = window;
+  runScript(SCRIPT, {
+    document,
+    MutationObserver: FakeMutationObserver,
+    window,
+  });
+  assert.ok(document.getElementById("astralemu-back"));
+});
+
 test("keeps an existing link", () => {
   const { document } = makeDocument();
   const { FakeMutationObserver } = makeObserver();

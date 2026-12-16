@@ -11,6 +11,12 @@
 # the host side with Steam own launch client, as the Emulation launchers do.
 set -euo pipefail
 
+# --check only tells whether a game can start, and starts nothing.
+check=
+if [ "${1:-}" = --check ]; then
+    check=1
+    shift
+fi
 system=${1:?usage: astralemu-launch <system> <rom>}
 rom=${2:?usage: astralemu-launch <system> <rom>}
 name=$(basename -- "$rom")
@@ -77,6 +83,10 @@ pick() {
 picked=$(pick) || { echo "astralemu-launch: no emulator for ${system} (${name})" >&2; exit 1; }
 cmd=${picked%%$'\t'*}
 where=${picked##*$'\t'}
+if [ -n "$check" ]; then
+    printf '%s\n' "$cmd"
+    exit 0
+fi
 
 # Gaming Mode: gamescope shows the windows of the Xwayland it owns (DISPLAY=:1)
 # and keeps each at the size its client commits, so an emulator that opens a
