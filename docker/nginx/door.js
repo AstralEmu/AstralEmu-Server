@@ -53,15 +53,4 @@ async function sso(r) {
   r.return(302, "/access/");
 }
 
-// The UI forbids <base>, which its router needs to live under /access/.
-function allowBase(r) {
-  const csp = r.headersOut["Content-Security-Policy"];
-  if (csp) {
-    r.headersOut["Content-Security-Policy"] = String(csp).replace(
-      "base-uri 'none'",
-      "base-uri 'self'",
-    );
-  }
-}
-
-export default { sso, allowBase, moonlightUser };
+export default { sso, moonlightUser };
