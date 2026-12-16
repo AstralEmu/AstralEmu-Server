@@ -72,6 +72,12 @@ out, and it guards the streaming paths.
   the `steam-headless` service; the bridge only re-packetises and the browser
   decodes, so it needs no GPU of its own and renders fullscreen with no UI
   around it.
+
+  **Serve it over HTTPS.** The browser only exposes the Gamepad API, the
+  keyboard lock and the WebCodecs decoder in a secure context, so over plain
+  HTTP a controller never appears in the bridge's page and the video falls back
+  to a slower decoder. The stack's own port is HTTP on purpose: TLS belongs to
+  the reverse proxy in front (see "Behind a reverse proxy").
 - `/access/`: the streaming box's own web UI (Steam Headless UI).
 - `/sunshine/`: Sunshine's own page, for pairing and configuration.
 
