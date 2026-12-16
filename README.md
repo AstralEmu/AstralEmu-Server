@@ -36,6 +36,7 @@ has to be copied: the steam-headless image is built from this repository
 
 The build reads `main`; before the first release lands there, set
 `STEAM_BUILD_CONTEXT=https://github.com/AstralEmu/romm-gaming-stack.git#<branch>:docker/steam`
+and `ASTRALEMU_NGINX_BUILD_CONTEXT=...#<branch>:docker/nginx`
 in the stack's environment variables to build from a branch.
 
 | Service | Address |

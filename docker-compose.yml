@@ -100,6 +100,9 @@ services:
     # git: no file has to be copied next to the compose file).
     image: ${STEAM_IMAGE:-astralemu/steam-headless:local}
     build:
+      # Each image has its own context variable: one shared value cannot
+      # point both at their own folder. Default: this repository's main
+      # branch; a local checkout works too (STEAM_BUILD_CONTEXT=./docker/steam).
       context: "${STEAM_BUILD_CONTEXT:-https://github.com/AstralEmu/\
         romm-gaming-stack.git#main:docker/steam}"
       args:
@@ -241,7 +244,7 @@ services:
   nginx:
     image: ${ASTRALEMU_NGINX_IMAGE:-astralemu/nginx:local}
     build:
-      context: "${STEAM_BUILD_CONTEXT:-https://github.com/AstralEmu/\
+      context: "${ASTRALEMU_NGINX_BUILD_CONTEXT:-https://github.com/AstralEmu/\
         romm-gaming-stack.git#main:docker/nginx}"
       args:
         NGINX_BASE_IMAGE: ${NGINX_BASE_IMAGE:-nginx:alpine}
