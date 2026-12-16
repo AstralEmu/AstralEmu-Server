@@ -91,6 +91,27 @@ installs a **Retour \u00e0 RomM** entry in Steam's own menu.
 A reverse proxy in front (Traefik or any other) publishes this one service;
 nothing else needs a route.
 
+### Pairing the browser session with Sunshine (once)
+
+The bridge speaks Moonlight to Sunshine; the first time, the two must trust each
+other, and the trust lives in the bridge's data folder (`MOONLIGHT_DATA_DIR`).
+
+1. Open `/steam/` and log in: the first account created there is the bridge
+   administrator (it is local to the bridge, not a RomM account; the RomM session
+   only decides who reaches the page).
+2. Add a host with the address Sunshine listens on. The web UI also needs the PIN
+   Sunshine shows: in Sunshine open `/sunshine/` (same RomM session), sign in,
+   then *Settings > PIN* displays it.
+3. The app list appears (Desktop, Steam Big Picture); a session starts in the
+   browser and renders fullscreen, no UI around it.
+
+Sunshine's own web password is set from inside the box:
+`HOME=/home/steamheadless /usr/local/libexec/steam-headless/sunshine --creds <user> <password>`
+then restart `steam-headless-sunshine`. Sunshine 2026 and later refuse a bare
+PIN submission on `/api/pin` (it wants `pairing_id`); a client that follows the
+current protocol (the bridge shipped here does) handles that, an older one fails
+with a pairing error.
+
 ## Controllers, keyboard layout, WebRTC
 
 - `/dev/input` is a dedicated, size-limited tmpfs inside the container
