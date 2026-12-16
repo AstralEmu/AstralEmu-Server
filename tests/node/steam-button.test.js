@@ -106,7 +106,7 @@ test("adds the button on a game page and follows navigation", async () => {
   const moved = page.document.querySelector("[data-astralemu-steam]");
   assert.notEqual(moved, link);
   assert.equal(moved.dataset.astralemuRom, "6");
-  assert.equal(moved.href, "steam://rungameid/528285272064");
+  assert.equal(moved.href, "steam://rungameid/532575944704");
   assert.equal(link.parentNode, null);
 
   page.window.location.pathname = "/";
