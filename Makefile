@@ -7,13 +7,27 @@
 # audit, e2e): tk gate then runs it instead of its default.
 TK ?= tk
 
-.PHONY: gate check format install-toolchain wt-create wt-destroy wt-prune wt-list
+.PHONY: gate check format install-toolchain gate-format-node gate-lint-node gate-tests-node gate-audit-node wt-create wt-destroy wt-prune wt-list
 
 gate check:
 	$(TK) gate
 
 install-toolchain:
 	$(TK) gate --install
+
+# Node stages: the browser scripts injected by nginx and the Decky plugin UI.
+# tk gate runs these instead of its built-in node stages.
+gate-format-node:
+	npm run format:check
+
+gate-lint-node:
+	npm run lint
+
+gate-tests-node:
+	npm run test
+
+gate-audit-node:
+	npm run audit
 
 # Parallel work: one linked worktree per ticket branch, next to the checkout.
 # BRANCH must be an existing branch (<kind>/<id>[-slug]); nothing is forced.

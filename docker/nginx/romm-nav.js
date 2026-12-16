@@ -9,17 +9,29 @@
     var box = document.createElement("div");
     box.id = ID;
     box.style.cssText = [
-      "position:fixed", "top:12px", "right:12px", "z-index:2147483000",
-      "display:flex", "gap:8px",
+      "position:fixed",
+      "top:12px",
+      "right:12px",
+      "z-index:2147483000",
+      "display:flex",
+      "gap:8px",
     ].join(";");
-    [["Acc\u00e8s", "/access/"], ["Steam", "/steam/"]].forEach(function (entry) {
+    [
+      ["Acc\u00e8s", "/access/"],
+      ["Steam", "/steam/"],
+    ].forEach(function (entry) {
       var link = document.createElement("a");
       link.href = entry[1];
       link.textContent = entry[0];
       link.style.cssText = [
-        "padding:8px 16px", "border-radius:999px", "font-weight:600",
-        "font-size:14px", "text-decoration:none", "color:#07131f",
-        "background:#f2d974", "box-shadow:0 2px 8px rgba(0,0,0,.35)",
+        "padding:8px 16px",
+        "border-radius:999px",
+        "font-weight:600",
+        "font-size:14px",
+        "text-decoration:none",
+        "color:#07131f",
+        "background:#f2d974",
+        "box-shadow:0 2px 8px rgba(0,0,0,.35)",
       ].join(";");
       box.appendChild(link);
     });
@@ -34,5 +46,8 @@
   }
 
   apply();
-  new MutationObserver(apply).observe(document.documentElement, { childList: true, subtree: true });
+  new MutationObserver(apply).observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+  });
 })();

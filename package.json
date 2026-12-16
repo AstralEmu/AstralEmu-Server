@@ -1,0 +1,18 @@
+{
+  "name": "romm-gaming-stack-front",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Browser scripts injected by the stack's nginx and the Decky plugin frontend.",
+  "scripts": {
+    "format": "prettier --write docker/nginx/steam-button.js docker/nginx/romm-nav.js docker/nginx/shui-back.js docker/steam/rootfs/usr/share/astralemu-decky/astralemu-romm/dist/index.js tests/node",
+    "format:check": "prettier --check docker/nginx/steam-button.js docker/nginx/romm-nav.js docker/nginx/shui-back.js docker/steam/rootfs/usr/share/astralemu-decky/astralemu-romm/dist/index.js tests/node",
+    "lint": "eslint docker/nginx/steam-button.js docker/nginx/romm-nav.js docker/nginx/shui-back.js docker/steam/rootfs/usr/share/astralemu-decky/astralemu-romm/dist/index.js tests/node",
+    "test": "c8 --include='docker/**/*.js' --reporter=text --reporter=json-summary --reporter=lcov --check-coverage --lines 100 --functions 100 --branches 100 --statements 100 node --test tests/node/*.test.js",
+    "audit": "npm audit --audit-level=high"
+  },
+  "devDependencies": {
+    "c8": "12.0.0",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3"
+  }
+}
