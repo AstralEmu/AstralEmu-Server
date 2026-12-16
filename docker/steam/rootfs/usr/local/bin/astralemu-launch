@@ -24,6 +24,22 @@ if [ -r "$launch_env" ]; then
     . "$launch_env"
 fi
 
+# The glvnd loader takes its EGL vendor from the first entry it finds, and
+# Mesa's can win over the driver that owns the GPU: measured here, a game then
+# opened its context on llvmpipe (software) instead of the card. Name the
+# vendor file of the present driver unless the caller already chose one.
+if [ -z "${__EGL_VENDOR_LIBRARY_FILENAMES:-}" ]; then
+    for pair in "/dev/nvidiactl:/usr/share/glvnd/egl_vendor.d/10_nvidia.json" \
+        "/dev/dri/renderD128:/usr/share/glvnd/egl_vendor.d/50_mesa.json"; do
+        device=${pair%%:*}
+        vendor=${pair#*:}
+        if [ -e "$device" ] && [ -r "$vendor" ]; then
+            export __EGL_VENDOR_LIBRARY_FILENAMES=$vendor
+            break
+        fi
+    done
+fi
+
 launchers=${HOME}/Emulation/tools/launchers
 apps=${HOME}/Applications
 cores=${HOME}/.var/app/org.libretro.RetroArch/config/retroarch/cores
