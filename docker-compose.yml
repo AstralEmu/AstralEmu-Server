@@ -109,7 +109,7 @@ services:
       # point both at their own folder. Default: this repository's main
       # branch; a local checkout works too (STEAM_BUILD_CONTEXT=./docker/steam).
       context: "${STEAM_BUILD_CONTEXT:-https://github.com/AstralEmu/\
-        romm-gaming-stack.git#main:docker/steam}"
+        AstralEmu-Server.git#main:docker/steam}"
       args:
         STEAM_BASE_IMAGE: ${STEAM_BASE_IMAGE:-josh5/steam-headless:latest}
     # The image boots systemd inside the container. Docker ignores this
@@ -252,7 +252,7 @@ services:
     image: ${ASTRALEMU_NGINX_IMAGE:-astralemu/nginx:local}
     build:
       context: "${ASTRALEMU_NGINX_BUILD_CONTEXT:-https://github.com/AstralEmu/\
-        romm-gaming-stack.git#main:docker/nginx}"
+        AstralEmu-Server.git#main:docker/nginx}"
       args:
         NGINX_BASE_IMAGE: ${NGINX_BASE_IMAGE:-nginx:alpine}
     restart: unless-stopped
