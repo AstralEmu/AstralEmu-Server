@@ -85,7 +85,7 @@ test("adds the button on a game page and follows navigation", async () => {
   assert.deepEqual(page.calls[0].options, { credentials: "same-origin" });
   const link = page.document.querySelector("[data-astralemu-steam]");
   assert.ok(link);
-  assert.equal(link.href, "steam://rungameid/123");
+  assert.equal(link.href, "steam://rungameid/528280977408");
   assert.equal(link.textContent, "Open in Steam");
   assert.equal(link.dataset.astralemuRom, "5");
   assert.equal(link.attributes["data-astralemu-steam"], "123");
@@ -106,7 +106,7 @@ test("adds the button on a game page and follows navigation", async () => {
   const moved = page.document.querySelector("[data-astralemu-steam]");
   assert.notEqual(moved, link);
   assert.equal(moved.dataset.astralemuRom, "6");
-  assert.equal(moved.href, "steam://rungameid/124");
+  assert.equal(moved.href, "steam://rungameid/528285272064");
   assert.equal(link.parentNode, null);
 
   page.window.location.pathname = "/";
@@ -191,21 +191,21 @@ const FALLBACKS = [
     "the platform and file name",
     { id: 1, platform_fs_slug: "switch", fs_name: "a/Game.nsp" },
     { "switch/Game.nsp": 11 },
-    "11",
+    "47244640256",
   ],
   [
     "the platform slug",
     { id: 2, platform_fs_slug: "", platform_slug: "snes", fs_name: "Game.sfc" },
     { "snes/Game.sfc": 22 },
-    "22",
+    "94489280512",
   ],
   [
     "the bare file name",
     { id: 3, fs_name: "/Game.nsp" },
     { "Game.nsp": 33 },
-    "33",
+    "141733920768",
   ],
-  ["the rom id", { id: 4 }, { 4: 44 }, "44"],
+  ["the rom id", { id: 4 }, { 4: 44 }, "188978561024"],
 ];
 
 for (const [name, rom, map, expected] of FALLBACKS) {

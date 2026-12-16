@@ -48,9 +48,17 @@
     return null;
   }
 
+  // Steam's shortcut file holds a 32-bit shortcut id; what steam:// starts a
+  // non-Steam shortcut with is its 64-bit game id, the shortcut id shifted up
+  // by 32 bits. Proven on the box: 2461674414 -> 10572811101529964544 starts
+  // the shortcut, while the 32-bit id alone does nothing.
+  function gameId(shortcutId) {
+    return (BigInt(shortcutId) * 4294967296n).toString();
+  }
+
   function button(appId) {
     var link = document.createElement("a");
-    link.href = "steam://rungameid/" + appId;
+    link.href = "steam://rungameid/" + gameId(appId);
     link.textContent = "Open in Steam";
     link.setAttribute("data-astralemu-steam", String(appId));
     link.style.cssText = [
