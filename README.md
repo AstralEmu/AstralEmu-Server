@@ -99,9 +99,11 @@ other, and the trust lives in the bridge's data folder (`MOONLIGHT_DATA_DIR`).
 1. Open `/steam/` and log in: the first account created there is the bridge
    administrator (it is local to the bridge, not a RomM account; the RomM session
    only decides who reaches the page).
-2. Add a host with the address Sunshine listens on. The web UI also needs the PIN
-   Sunshine shows: in Sunshine open `/sunshine/` (same RomM session), sign in,
-   then *Settings > PIN* displays it.
+2. Add a host with the address Sunshine listens on; the bridge pairs with the PIN
+   Sunshine shows. The bridge shipped here follows Sunshine 2026's protocol, which
+   wants a `pairing_id` alongside the PIN: a client that posts the bare PIN gets
+   `pairing_id must contain exactly 32 hexadecimal characters` and a pairing error.
+   The trust is kept in `MOONLIGHT_DATA_DIR`, so this is once per stack.
 3. The app list appears (Desktop, Steam Big Picture); a session starts in the
    browser and renders fullscreen, no UI around it.
 
