@@ -123,6 +123,19 @@ html.astralemu-framed.astralemu-reveal .r-nav-bar {
   transform: none;
 }
 
+/* Fullscreen entry, added to RomM's own header while a frame is open. */
+#astralemu-fullscreen {
+  margin-left: 8px;
+  width: 2.4rem;
+  height: 2.4rem;
+  border: 0;
+  border-radius: 50%;
+  font-size: 1.1rem;
+  color: inherit;
+  background: var(--r-glass-bar-bg, rgba(255, 255, 255, 0.1));
+  cursor: pointer;
+}
+
 #astralemu-notice {
   position: fixed;
   left: 50%;

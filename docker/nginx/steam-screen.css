@@ -1,3 +1,9 @@
+/* Nothing of the bridge is shown before this script has decided: with a host
+   to stream the page is replaced, without one its own page comes back. */
+html.astralemu-pending body > :not(#astralemu-fullscreen) {
+  visibility: hidden;
+}
+
 /* The stream page without its chrome: the bridge's messages and errors stay. */
 .astralemu-screen #sidebar-root,
 .astralemu-screen .video-stats {

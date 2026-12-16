@@ -18,7 +18,10 @@ function load(options = {}) {
   const { pathname = "/steampage/", answers = {}, bridge } = options;
   const { document, body, html } = makeDocument();
   const classes = [];
-  html.classList = { add: (name) => classes.push(name) };
+  html.classList = {
+    add: (name) => classes.push(name),
+    remove: (name) => classes.push("-" + name),
+  };
   const calls = [];
   const requested = [];
   Object.assign(document, {
@@ -42,6 +45,8 @@ function load(options = {}) {
     innerWidth: 1001,
     innerHeight: 600,
     devicePixelRatio: 1.5,
+    setTimeout: (fn) => fn(),
+    addEventListener: () => undefined,
     app: bridge && { requestFullscreen: () => calls.push("bridge") },
   };
   const fetch = (url) => {
@@ -115,7 +120,12 @@ test("reports a refused host list and stays", async () => {
 
 test("the stream page is bare but for a fullscreen button", () => {
   const page = load({ pathname: "/steampage/stream.html" });
-  assert.deepEqual(page.classes, ["astralemu-screen"]);
+  assert.deepEqual(page.classes, [
+    "astralemu-pending",
+    "astralemu-screen",
+    "-astralemu-pending",
+    "astralemu-decided",
+  ]);
   assert.equal(page.requested.length, 0);
   const button = page.body.children[0];
   assert.equal(button.id, "astralemu-fullscreen");

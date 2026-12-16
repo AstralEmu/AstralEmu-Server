@@ -6,6 +6,12 @@
 
   var app = document.currentScript.getAttribute("data-app");
 
+  // The page stays hidden until this script has decided what to show.
+  function reveal() {
+    document.documentElement.classList.remove("astralemu-pending");
+    document.documentElement.classList.add("astralemu-decided");
+  }
+
   function lines(path) {
     return fetch(path, { credentials: "same-origin" })
       .then(function (response) {
@@ -68,8 +74,11 @@
   }
 
   // With nothing to stream (not paired yet, host off) the bridge's own page
-  // stays: that is where it gets fixed.
+  // stays: that is where it gets fixed. Until that is decided the page is
+  // hidden (see the stylesheet), so the bridge's own host list never flashes
+  // before the picture.
   function home() {
+    window.setTimeout(reveal, 1200);
     lines("api/hosts")
       .then(function (messages) {
         return enter(paired(messages));
@@ -92,6 +101,7 @@
 
   function bare() {
     document.documentElement.classList.add("astralemu-screen");
+    reveal();
     var button = document.createElement("button");
     button.id = "astralemu-fullscreen";
     button.setAttribute("type", "button");
@@ -102,9 +112,12 @@
     document.body.appendChild(button);
   }
 
+  // The stylesheet hides the page from the first paint; the class marks it.
+  document.documentElement.classList.add("astralemu-pending");
   if (/\/stream\.html$/.test(window.location.pathname)) {
     bare();
   } else {
     home();
   }
+  window.addEventListener("load", reveal);
 })();

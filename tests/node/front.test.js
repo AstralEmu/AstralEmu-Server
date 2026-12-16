@@ -267,3 +267,21 @@ test("no frame before RomM shows its header, which may come late", () => {
   page.mutate();
   assert.ok(frame(page));
 });
+
+test("the header carries the fullscreen entry while a frame is open", () => {
+  const bar = header();
+  const page = romm({ pathname: "/steam", parts: [bar, main()] });
+  const button = bar.querySelector("#astralemu-fullscreen");
+  assert.ok(button);
+  assert.equal(button.getAttribute("aria-label"), "Fullscreen");
+  const calls = [];
+  page.document.fullscreenElement = null;
+  page.html.requestFullscreen = () => calls.push("enter");
+  page.document.exitFullscreen = () => calls.push("exit");
+  button.fire("click", {});
+  page.document.fullscreenElement = page.html;
+  button.fire("click", {});
+  assert.deepEqual(calls, ["enter", "exit"]);
+  page.window.history.pushState({}, "", "/search");
+  assert.equal(bar.querySelector("#astralemu-fullscreen"), null);
+});

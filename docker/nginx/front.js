@@ -184,6 +184,26 @@
     }
   }
 
+  // The header carries the way out of the picture: fullscreen on the whole
+  // page, which is what the frame covers. It comes and goes with the frame.
+  function fullscreenButton(bar) {
+    var button = document.createElement("button");
+    button.id = "astralemu-fullscreen";
+    button.setAttribute("type", "button");
+    button.setAttribute("aria-label", "Fullscreen");
+    button.setAttribute("title", "Fullscreen");
+    button.textContent = "\u26f6";
+    button.addEventListener("click", function () {
+      if (document.fullscreenElement) {
+        document.exitFullscreen();
+      } else {
+        document.documentElement.requestFullscreen();
+      }
+    });
+    bar.appendChild(button);
+    return button;
+  }
+
   function reveal(shown) {
     document.documentElement.classList.toggle(REVEAL, shown);
   }
@@ -229,6 +249,16 @@
     }
     if (box) {
       box.remove();
+    }
+    var bar = document.querySelector(".r-nav-bar");
+    if (bar) {
+      var button = document.getElementById("astralemu-fullscreen");
+      if (!due && button) {
+        button.remove();
+      }
+      if (due) {
+        fullscreenButton(bar);
+      }
     }
     if (due) {
       document.body.appendChild(frame(due));

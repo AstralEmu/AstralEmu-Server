@@ -141,7 +141,11 @@ def resolve_game(platform, name):
 
 
 def check_emulator(system, path):
-    result = subprocess.run([tool("astralemu-launch"), "--check", system, path],
+    # The copy in the session home serves Steam's runtime container, which
+    # cannot see this image. playd runs in the image, so it asks the launcher
+    # shipped here: a stale home copy once answered "--check" as if it were a
+    # console name, and every game was refused.
+    result = subprocess.run([os.path.join(HERE, "astralemu-launch"), "--check", system, path],
                             capture_output=True)
     if result.returncode != 0:
         raise PlayError(422, "no emulator on the streaming box for %s" % system)
@@ -254,6 +258,12 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):
+        # The whole body is read before anything is judged: answering a request
+        # whose body is still on the wire resets the connection, and the visitor
+        # sees a failed page instead of the reason (measured in the tests).
+        length = self.headers.get("Content-Length", "")
+        declared = int(length) if length.isdigit() else 0
+        raw = self.rfile.read(declared) if 0 < declared <= 65536 else b""
         try:
             if self.path != "/launch":
                 raise PlayError(404, "unknown address")
@@ -264,11 +274,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise PlayError(403, "cross-site request refused")
             if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
                 raise PlayError(400, "a JSON body is expected")
-            length = self.headers.get("Content-Length", "")
-            if not length.isdigit() or int(length) > 4096:
+            if not length.isdigit() or declared > 4096:
                 raise PlayError(400, "invalid request size")
             try:
-                body = json.loads(self.rfile.read(int(length)))
+                body = json.loads(raw)
                 platform, name = body["platform"], body["file"]
             except (ValueError, KeyError, TypeError) as error:
                 raise PlayError(400, "invalid request") from error

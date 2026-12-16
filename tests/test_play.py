@@ -183,6 +183,10 @@ def test_check_emulator_asks_the_launcher(play: Any, tmp_path: Path) -> None:
     (rules / "emulators.conf").write_text(
         'n3ds\t*\t{launchers}/azahar.sh "{rom}"\thost\n', encoding="utf-8"
     )
+    stale = tmp_path / ".local/share/astralemu/bin/astralemu-launch"
+    stale.parent.mkdir(parents=True, exist_ok=True)
+    stale.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    stale.chmod(0o755)
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("HOME", str(tmp_path))
         play.check_emulator("n3ds", "/roms/a.3ds")
