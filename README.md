@@ -65,9 +65,9 @@ RomM is not modified. An `nginx` service in this stack is the one origin:
 it proxies RomM byte for byte, except for three additions injected on the way
 out, and it guards the streaming paths.
 
-- `/`: RomM, with the Astraloid theme (`/_astralemu/astraloid.css`), an
-  **Open in Steam** button on a game page, and **Acc\u00e8s** / **Steam**
-  buttons in the corner of every page.
+- `/`: RomM with the AstralEmu theme (Astraloid wallpaper, logo and colours),
+  **Steam** and **Access** entries in its menu, and an **Open in Steam** button
+  on a game page.
 - `/steam/`: the Moonlight (WebRTC) session. Sunshine encodes on the GPU of
   the `steam-headless` service; the bridge only re-packetises and the browser
   decodes, so it needs no GPU of its own and renders fullscreen with no UI
@@ -92,26 +92,26 @@ The **Open in Steam** button resolves the ROM to its Steam app id through
 service (a console Retro Library does not know gets its shortcuts before
 Steam starts). It opens `steam://rungameid/<id>`, which Steam accepts while
 the desktop session is up. The same idea on the box: a Decky Loader plugin
-installs a **Retour \u00e0 RomM** entry in Steam's own menu.
+installs a **Back to RomM** entry in Steam's own menu.
 
 A reverse proxy in front (Traefik or any other) publishes this one service;
 nothing else needs a route.
 
-Two doors protect the stream, and both are deliberate. The RomM session decides
-who may reach `/steam/` at all; the bridge then asks for its own account, once
-per browser (its first visit creates the administrator). Splitting them means the
-bridge can never be entered by a header alone: it trusts no identity header, so
-reaching it directly gives no shortcut. In this compose the bridge has no
-published port at all, so the only way in is through the front door.
+The RomM session is the only sign-in. For `/steam/` the door names the
+Moonlight user (`MOONLIGHT_USER`) in a header the bridge trusts, so the bridge
+must stay unpublished, as it is in this compose file: anyone reaching it
+directly could set that header. For `/access/` the door signs in to the desktop
+web UI with `SHUI_USERNAME` and `USER_PASSWORD`; if that password was changed
+inside the container, the sign-in fails until the two match again. Every RomM
+account therefore reaches the same streaming session.
 
 ### Pairing the browser session with Sunshine (once)
 
 The bridge speaks Moonlight to Sunshine; the first time, the two must trust each
 other, and the trust lives in the bridge's data folder (`MOONLIGHT_DATA_DIR`).
 
-1. Open `/steam/` and log in: the first account created there is the bridge
-   administrator (it is local to the bridge, not a RomM account; the RomM session
-   only decides who reaches the page).
+1. Open `/steam/`: the bridge creates its administrator from `MOONLIGHT_USER`
+   on the first visit.
 2. Add a host with the address Sunshine listens on; the bridge pairs with the PIN
    Sunshine shows. The bridge shipped here follows Sunshine 2026's protocol, which
    wants a `pairing_id` alongside the PIN: a client that posts the bare PIN gets
