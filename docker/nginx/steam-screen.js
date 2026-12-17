@@ -5,11 +5,44 @@
   "use strict";
 
   var app = document.currentScript.getAttribute("data-app");
+  // A resize smaller than this (device pixels) is not worth a new stream.
+  var STEP = 16;
+  var DEBOUNCE = 700;
+  // How long the picture may take to start (polls, and the pause between).
+  var POLLS = 120;
+  var POLL = 250;
+  var SETTLE = 600;
+
+  // While this script decides, then while the stream connects, a loading cover
+  // stands in for the bridge's own pages: its host list, redirects and
+  // connection steps are not for the viewer.
+  var cover = null;
+
+  function coverOn() {
+    cover = document.createElement("div");
+    cover.id = "astralemu-loading";
+    cover.setAttribute("role", "status");
+    cover.setAttribute("aria-label", "Loading");
+    document.documentElement.appendChild(cover);
+  }
+
+  function coverOff() {
+    if (cover) {
+      cover.remove();
+      cover = null;
+    }
+  }
 
   // The page stays hidden until this script has decided what to show.
-  function reveal() {
+  function decide() {
     document.documentElement.classList.remove("astralemu-pending");
     document.documentElement.classList.add("astralemu-decided");
+  }
+
+  // The bridge's own page is given back: nothing to stream, so no cover either.
+  function reveal() {
+    decide();
+    coverOff();
   }
 
   function lines(path) {
@@ -31,16 +64,25 @@
     return pixels - (pixels % 2);
   }
 
-  function streamUrl(hostId, appId) {
+  function streamUrl(hostId, appId, width, height) {
     return (
       "stream.html?hostId=" +
       hostId +
       "&appId=" +
       appId +
       "&videoSize=custom&videoSizeCustom.width=" +
-      even(window.innerWidth) +
+      width +
       "&videoSizeCustom.height=" +
-      even(window.innerHeight)
+      height
+    );
+  }
+
+  function windowUrl(hostId, appId) {
+    return streamUrl(
+      hostId,
+      appId,
+      even(window.innerWidth),
+      even(window.innerHeight),
     );
   }
 
@@ -59,15 +101,15 @@
 
   function enter(ids) {
     if (!ids.length) {
-      return undefined;
+      return false;
     }
     return lines("api/apps?host_id=" + ids[0]).then(function (messages) {
       var found = messages[0].apps.find(function (item) {
         return item.title === app;
       });
       if (found) {
-        window.location.replace(streamUrl(ids[0], found.app_id));
-        return undefined;
+        window.location.replace(windowUrl(ids[0], found.app_id));
+        return true;
       }
       return enter(ids.slice(1));
     });
@@ -78,14 +120,63 @@
   // hidden (see the stylesheet), so the bridge's own host list never flashes
   // before the picture.
   function home() {
-    window.setTimeout(reveal, 1200);
+    // A bridge that never answers must not hold the cover for ever.
+    window.setTimeout(reveal, POLLS * POLL);
     lines("api/hosts")
       .then(function (messages) {
         return enter(paired(messages));
       })
+      .then(function (opened) {
+        if (!opened) {
+          reveal();
+        }
+      })
       .catch(function (error) {
         console.error("astralemu: no stream to open", error);
+        reveal();
       });
+  }
+
+  // The cover goes once the picture runs; a stream that never starts leaves the
+  // bridge's own messages visible after a while.
+  function waitForPicture(left) {
+    var video = document.querySelector("video");
+    if (video && video.readyState >= 3 && video.currentTime > 0) {
+      window.setTimeout(coverOff, SETTLE);
+    } else if (left > 0) {
+      window.setTimeout(function () {
+        waitForPicture(left - 1);
+      }, POLL);
+    } else {
+      coverOff();
+    }
+  }
+
+  // The size of a stream is fixed when it starts: a window that changed size
+  // (moved to another screen, fullscreen) starts it again at the new size.
+  function follow() {
+    var search = window.location.search || "";
+    function field(name) {
+      var found = new RegExp("[?&]" + name + "=([^&]*)").exec(search);
+      return found ? found[1] : "";
+    }
+    var pending = 0;
+    window.addEventListener("resize", function () {
+      pending += 1;
+      var mine = pending;
+      window.setTimeout(function () {
+        var width = even(window.innerWidth);
+        var height = even(window.innerHeight);
+        var moved =
+          Math.abs(width - Number(field("videoSizeCustom.width"))) >= STEP ||
+          Math.abs(height - Number(field("videoSizeCustom.height"))) >= STEP;
+        if (mine === pending && field("hostId") && moved) {
+          window.location.replace(
+            streamUrl(field("hostId"), field("appId"), width, height),
+          );
+        }
+      }, DEBOUNCE);
+    });
   }
 
   function fullscreen() {
@@ -101,7 +192,7 @@
 
   function bare() {
     document.documentElement.classList.add("astralemu-screen");
-    reveal();
+    decide();
     var button = document.createElement("button");
     button.id = "astralemu-fullscreen";
     button.setAttribute("type", "button");
@@ -110,14 +201,17 @@
     button.textContent = "\u26f6";
     button.addEventListener("click", fullscreen);
     document.body.appendChild(button);
+    follow();
+    waitForPicture(POLLS);
   }
 
   // The stylesheet hides the page from the first paint; the class marks it.
   document.documentElement.classList.add("astralemu-pending");
+  coverOn();
   if (/\/stream\.html$/.test(window.location.pathname)) {
     bare();
   } else {
     home();
   }
-  window.addEventListener("load", reveal);
+  window.addEventListener("load", decide);
 })();

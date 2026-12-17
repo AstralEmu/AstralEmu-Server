@@ -4,6 +4,33 @@ html.astralemu-pending body > :not(#astralemu-fullscreen) {
   visibility: hidden;
 }
 
+/* The cover shown while the bridge decides and the stream connects. */
+#astralemu-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 2147482000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0a0f16;
+}
+
+#astralemu-loading::after {
+  content: "";
+  width: 3.5rem;
+  height: 3.5rem;
+  border: 0.3rem solid rgba(255, 255, 255, 0.18);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: astralemu-spin 0.9s linear infinite;
+}
+
+@keyframes astralemu-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* The stream page without its chrome: the bridge's messages and errors stay. */
 .astralemu-screen #sidebar-root,
 .astralemu-screen .video-stats {

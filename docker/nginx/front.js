@@ -152,16 +152,54 @@
     label.textContent = "Play";
     button.appendChild(glyph);
     button.appendChild(label);
-    button.addEventListener("click", function () {
-      launch(romId);
+    button.addEventListener("click", function (event) {
+      // On a card the button sits inside RomM's own link to the game page.
+      if (event && event.preventDefault) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      launch(button.getAttribute(MARK));
     });
     return button;
   }
 
+  // RomM puts a Play button on the hover of a card only for the platforms it
+  // can run in the browser. Every other card gets ours, so every game plays on
+  // the server; a card that has its own (RomM routes it to the player, which
+  // takeOver already turns into the same launch) keeps it and loses ours. RomM
+  // reuses card elements while scrolling, so the id is read again each pass.
+  function cards() {
+    Array.from(document.querySelectorAll(".r-gc")).forEach(function (card) {
+      var romId = card.getAttribute("data-rom-id");
+      var center = card.querySelector(".r-gc__overlay-center");
+      var model = card.querySelector(".r-game-btn");
+      if (!center || !model || !romId) {
+        return;
+      }
+      var added = center.querySelector("[" + MARK + "]");
+      var own = Array.from(
+        center.querySelectorAll(
+          ".r-game-btn--action-play, .r-game-btn--action-stream",
+        ),
+      ).some(function (button) {
+        return button !== added;
+      });
+      if (own && added) {
+        added.remove();
+      } else if (!own && added) {
+        added.setAttribute(MARK, romId);
+      } else if (!own) {
+        center.appendChild(playButton(model, romId));
+      }
+    });
+  }
+
   function complete() {
+    cards();
     var match = window.location.pathname.match(GAME);
-    var added = document.querySelector("[" + MARK + "]");
     var bar = document.querySelector(".game-actions");
+    // Only this page's own button: the ones on the cards belong to cards().
+    var added = bar ? bar.querySelector("[" + MARK + "]") : null;
     var own =
       bar &&
       Array.from(
@@ -239,26 +277,34 @@
 
   // Changes the page only when something is due, so that it does not feed the
   // observer that calls it.
+  // One fullscreen button while a frame is open, whatever RomM does to its
+  // header: moving from one frame to another, or a header drawn again, must
+  // neither duplicate it nor lose it.
+  function syncFullscreen(bar, due) {
+    var buttons = Array.from(
+      document.querySelectorAll("#astralemu-fullscreen"),
+    );
+    var keep = due && bar ? buttons.shift() : null;
+    buttons.forEach(function (button) {
+      button.remove();
+    });
+    if (due && bar && !keep) {
+      fullscreenButton(bar);
+    }
+  }
+
   function show() {
     var path = current();
     var box = document.getElementById("astralemu-frame");
+    var bar = document.querySelector(".r-nav-bar");
     // No header means no RomM session yet (login page): nothing to frame.
-    var due = TABS[path] && document.querySelector(".r-nav-bar") ? path : null;
+    var due = TABS[path] && bar ? path : null;
+    syncFullscreen(bar, due);
     if ((box ? box.getAttribute("data-path") : null) === due) {
       return;
     }
     if (box) {
       box.remove();
-    }
-    var bar = document.querySelector(".r-nav-bar");
-    if (bar) {
-      var button = document.getElementById("astralemu-fullscreen");
-      if (!due && button) {
-        button.remove();
-      }
-      if (due) {
-        fullscreenButton(bar);
-      }
     }
     if (due) {
       document.body.appendChild(frame(due));

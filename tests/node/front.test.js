@@ -285,3 +285,102 @@ test("the header carries the fullscreen entry while a frame is open", () => {
   page.window.history.pushState({}, "", "/search");
   assert.equal(bar.querySelector("#astralemu-fullscreen"), null);
 });
+
+const buttons = (bar) => bar.querySelectorAll("#astralemu-fullscreen");
+
+test("the fullscreen entry is never doubled, nor lost", () => {
+  const bar = header();
+  const page = romm({ pathname: "/steam", parts: [bar, main()] });
+  page.window.history.pushState({}, "", "/access");
+  page.window.history.pushState({}, "", "/steam");
+  page.mutate();
+  assert.equal(buttons(bar).length, 1);
+  bar.appendChild(element("button", { id: "astralemu-fullscreen" }));
+  page.mutate();
+  assert.equal(buttons(bar).length, 1);
+  buttons(bar)[0].remove();
+  page.mutate();
+  assert.equal(buttons(bar).length, 1);
+  page.window.history.pushState({}, "", "/search");
+  assert.equal(buttons(bar).length, 0);
+  const stray = element("button", { id: "astralemu-fullscreen" });
+  page.body.appendChild(stray);
+  page.mutate();
+  assert.equal(buttons(page.body).length, 0);
+});
+
+const card = (id, ...centre) =>
+  element("a", { class: "r-gc", "data-rom-id": id }, [
+    element("div", { class: "r-gc__overlay" }, [
+      element("div", { class: "r-gc__overlay-center" }, centre),
+      element("div", { class: "r-gc__overlay-bottom" }, [
+        element("button", {
+          class: "r-game-btn r-game-btn--small",
+          "data-v-9": "",
+        }),
+      ]),
+    ]),
+  ]);
+const centre = (one) => one.querySelector(".r-gc__overlay-center");
+const added = (one) => one.querySelector("[data-astralemu-play]");
+
+test("every card gets a Play button on its hover, that plays on the server", async () => {
+  const one = card("5");
+  const page = romm({ parts: [one], routes: ROM });
+  const play = added(one);
+  assert.equal(centre(one).children[0], play);
+  assert.match(play.className, /r-game-btn--small r-game-btn--emphasized/);
+  assert.equal(play.attributes["data-v-9"], "");
+  let stopped = 0;
+  let prevented = 0;
+  play.fire("click", {
+    preventDefault: () => {
+      prevented += 1;
+    },
+    stopPropagation: () => {
+      stopped += 1;
+    },
+  });
+  assert.deepEqual([prevented, stopped], [1, 1]);
+  await flush();
+  assert.deepEqual(
+    page.calls.map((call) => call.url),
+    ["/api/roms/5", LAUNCH],
+  );
+  assert.equal(page.window.location.pathname, "/steam");
+  page.mutate();
+  assert.equal(centre(one).children.length, 1);
+});
+
+test("a recycled card follows its new game and yields to RomM's own button", () => {
+  const one = card("5");
+  const page = romm({ parts: [one], routes: ROM });
+  one.setAttribute("data-rom-id", "9");
+  page.mutate();
+  assert.equal(added(one).getAttribute("data-astralemu-play"), "9");
+  centre(one).appendChild(
+    element("button", { class: "r-game-btn r-game-btn--action-play" }),
+  );
+  page.mutate();
+  assert.equal(added(one), null);
+  assert.equal(centre(one).children.length, 1);
+  page.mutate();
+  assert.equal(centre(one).children.length, 1);
+});
+
+test("a card keeps RomM's own Play button, and odd cards are left alone", () => {
+  const own = card(
+    "5",
+    element("button", { class: "r-game-btn r-game-btn--action-stream" }),
+  );
+  const noId = card("");
+  const bare = element("a", { class: "r-gc", "data-rom-id": "6" });
+  const noButton = element("a", { class: "r-gc", "data-rom-id": "7" }, [
+    element("div", { class: "r-gc__overlay-center" }),
+  ]);
+  romm({ parts: [own, noId, bare, noButton] });
+  assert.equal(added(own), null);
+  assert.equal(added(noId), null);
+  assert.equal(added(bare), null);
+  assert.equal(added(noButton), null);
+});

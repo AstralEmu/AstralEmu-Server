@@ -15,7 +15,14 @@ const SCRIPT = path.join(
 );
 
 function load(options = {}) {
-  const { pathname = "/steampage/", answers = {}, bridge } = options;
+  const {
+    pathname = "/steampage/",
+    search = "",
+    answers = {},
+    bridge,
+    manual = false,
+    video = null,
+  } = options;
   const { document, body, html } = makeDocument();
   const classes = [];
   html.classList = {
@@ -40,13 +47,18 @@ function load(options = {}) {
   };
   const opened = [];
   const errors = [];
+  const timers = [];
+  const handlers = {};
+  document.querySelector = (selector) => (selector === "video" ? video : null);
   const window = {
-    location: { pathname, replace: (url) => opened.push(url) },
+    location: { pathname, search, replace: (url) => opened.push(url) },
     innerWidth: 1001,
     innerHeight: 600,
     devicePixelRatio: 1.5,
-    setTimeout: (fn) => fn(),
-    addEventListener: () => undefined,
+    setTimeout: (fn, ms) => (manual ? timers.push({ fn, ms }) : fn()),
+    addEventListener: (name, handler) => {
+      handlers[name] = handler;
+    },
     app: bridge && { requestFullscreen: () => calls.push("bridge") },
   };
   const fetch = (url) => {
@@ -64,8 +76,29 @@ function load(options = {}) {
     fetch,
     console: { error: (...args) => errors.push(args) },
   });
-  return { document, body, classes, calls, requested, opened, errors, window };
+  const run = () => {
+    const due = timers.splice(0);
+    due.forEach((timer) => timer.fn());
+    return due;
+  };
+  return {
+    document,
+    html,
+    body,
+    classes,
+    calls,
+    requested,
+    opened,
+    errors,
+    window,
+    handlers,
+    timers,
+    run,
+  };
 }
+
+const cover = (page) =>
+  page.html.children.find((node) => node.id === "astralemu-loading");
 
 const line = (value) => JSON.stringify(value) + "\n";
 const hosts = (...list) => line({ hosts: list });
@@ -134,6 +167,115 @@ test("the stream page is bare but for a fullscreen button", () => {
   page.document.fullscreenElement = {};
   button.click();
   assert.deepEqual(page.calls, ["document", "exit"]);
+});
+
+test("a cover stands in for the bridge while it decides, then goes", async () => {
+  const page = load({
+    manual: true,
+    answers: {
+      "api/hosts": hosts({ host_id: 1, paired: "Paired" }),
+      "api/apps?host_id=1": apps("Steam Big Picture"),
+    },
+  });
+  assert.ok(cover(page));
+  assert.equal(cover(page).attributes.role, "status");
+  await flush();
+  assert.equal(page.opened.length, 1);
+  assert.ok(cover(page), "kept while the stream page loads");
+  page.run();
+  assert.equal(cover(page), undefined, "the safety timer ends it");
+});
+
+test("with nothing to stream the cover gives the bridge's page back", async () => {
+  const page = load({
+    manual: true,
+    answers: { "api/hosts": hosts({ host_id: 1, paired: "NotPaired" }) },
+  });
+  await flush();
+  assert.equal(cover(page), undefined);
+  assert.ok(page.classes.includes("astralemu-decided"));
+});
+
+test("a refused host list gives the bridge's page back too", async () => {
+  const page = load({ manual: true });
+  await flush();
+  assert.equal(cover(page), undefined);
+});
+
+test("the cover stays until the picture runs, then goes", () => {
+  const video = { readyState: 2, currentTime: 0 };
+  const page = load({
+    pathname: "/steampage/stream.html",
+    manual: true,
+    video,
+  });
+  assert.ok(cover(page));
+  assert.equal(page.timers.length, 1);
+  assert.equal(page.timers[0].ms, 250);
+  page.run();
+  assert.ok(cover(page));
+  video.readyState = 4;
+  video.currentTime = 0.2;
+  page.run();
+  assert.equal(page.timers[0].ms, 600);
+  assert.ok(cover(page));
+  page.run();
+  assert.equal(cover(page), undefined);
+});
+
+test("a stream that never starts leaves the bridge's messages visible", () => {
+  const page = load({ pathname: "/steampage/stream.html", manual: true });
+  for (let poll = 0; poll < 120; poll += 1) {
+    assert.ok(cover(page));
+    page.run();
+  }
+  assert.equal(cover(page), undefined);
+  assert.equal(page.timers.length, 0);
+});
+
+const SIZED =
+  "?hostId=3&appId=8&videoSize=custom&videoSizeCustom.width=1502" +
+  "&videoSizeCustom.height=900";
+
+function resized(page, width, height) {
+  page.window.innerWidth = width;
+  page.window.innerHeight = height;
+  page.handlers.resize();
+  return page.timers.filter((timer) => timer.ms === 700);
+}
+
+test("a window that changed size starts the stream again at that size", () => {
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search: SIZED,
+    manual: true,
+  });
+  resized(page, 1001, 600).forEach((timer) => timer.fn());
+  assert.deepEqual(page.opened, [], "same size: nothing to do");
+  resized(page, 1003, 601).forEach((timer) => timer.fn());
+  assert.deepEqual(page.opened, [], "a few pixels are not worth a restart");
+  const due = [
+    ...resized(page, 800, 500).slice(-1),
+    ...resized(page, 1400, 700).slice(-1),
+  ];
+  due.forEach((timer) => timer.fn());
+  assert.deepEqual(page.opened, [
+    "stream.html?hostId=3&appId=8&videoSize=custom" +
+      "&videoSizeCustom.width=2100&videoSizeCustom.height=1050",
+  ]);
+});
+
+test("without a host and app in the address nothing restarts", () => {
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search: "?videoSizeCustom.width=1&videoSizeCustom.height=1",
+    manual: true,
+  });
+  resized(page, 1400, 700).forEach((timer) => timer.fn());
+  assert.deepEqual(page.opened, []);
+  const plain = load({ pathname: "/steampage/stream.html", manual: true });
+  resized(plain, 1400, 700).forEach((timer) => timer.fn());
+  assert.deepEqual(plain.opened, []);
 });
 
 test("the button uses the bridge's own fullscreen when there is one", () => {
