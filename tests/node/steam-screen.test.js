@@ -434,6 +434,120 @@ test("a window that changed size starts the stream again at that size", async ()
   ]);
 });
 
+test("a small window change lays a turned picture out again", () => {
+  const video = { readyState: 4, currentTime: 1, style: {} };
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search:
+      "?hostId=3&appId=8&videoSize=custom&videoSizeCustom.width=1350" +
+      "&videoSizeCustom.height=2250",
+    video,
+    mouseStorage: viewOf({ turn: 90, lines: 0 }),
+    innerWidth: 1500,
+    innerHeight: 900,
+    manual: true,
+  });
+  page.timers.forEach((timer) => timer.fn());
+  assert.equal(video.style.width, "900px");
+  assert.equal(video.style.height, "1500px");
+  resized(page, 1506, 904).forEach((timer) => timer.fn());
+  assert.deepEqual(page.opened, [], "too small a change for a restart");
+  assert.equal(video.style.width, "904px");
+  assert.equal(video.style.height, "1506px");
+});
+
+const BOX = { left: 0, top: 0, width: 1500, height: 900 };
+
+function pointed(turn, event, box = BOX) {
+  const video = {
+    readyState: 4,
+    currentTime: 1,
+    style: {},
+    getBoundingClientRect: () => box,
+  };
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search: SIZED,
+    video,
+    mouseStorage: viewOf({ turn, lines: 0 }),
+    innerWidth: 1500,
+    innerHeight: 900,
+    manual: true,
+  });
+  page.timers.forEach((timer) => timer.fn());
+  ["mousemove", "mousedown", "mouseup"].forEach((name) =>
+    assert.equal(typeof page.handlers[name], "function"),
+  );
+  page.handlers.mousemove(event);
+  return event;
+}
+
+function close(actual, wanted) {
+  assert.ok(Math.abs(actual - wanted) < 1e-6, actual + " is not " + wanted);
+}
+
+test("a picture turned a quarter gets its pointer mapped back", () => {
+  const event = pointed(90, {
+    clientX: 300,
+    clientY: 450,
+    movementX: 10,
+    movementY: 20,
+  });
+  close(event.clientX, 750);
+  close(event.clientY, 720);
+  close(event.movementX, (20 * 1500) / 900);
+  close(event.movementY, (-10 * 900) / 1500);
+});
+
+test("a picture turned the other quarter gets its pointer mapped back", () => {
+  const event = pointed(270, {
+    clientX: 300,
+    clientY: 450,
+    movementX: 10,
+    movementY: 20,
+  });
+  close(event.clientX, 750);
+  close(event.clientY, 180);
+  close(event.movementX, (-20 * 1500) / 900);
+  close(event.movementY, (10 * 900) / 1500);
+});
+
+test("a picture turned half gets its pointer mirrored", () => {
+  const event = pointed(180, {
+    clientX: 300,
+    clientY: 450,
+    movementX: 10,
+    movementY: 20,
+  });
+  close(event.clientX, 1200);
+  close(event.clientY, 450);
+  close(event.movementX, -10);
+  close(event.movementY, -20);
+});
+
+test("an event without movement maps to no movement", () => {
+  const event = pointed(90, { clientX: 300, clientY: 450 });
+  close(event.movementX, 0);
+  close(event.movementY, 0);
+});
+
+test("an upright picture and an empty box leave the pointer alone", () => {
+  const upright = pointed(0, { clientX: 300, clientY: 450, movementX: 1 });
+  assert.deepEqual(upright, { clientX: 300, clientY: 450, movementX: 1 });
+  const flat = pointed(
+    90,
+    { clientX: 300, clientY: 450 },
+    { left: 0, top: 0, width: 1500, height: 0 },
+  );
+  assert.deepEqual(flat, { clientX: 300, clientY: 450 });
+  const thin = pointed(
+    90,
+    { clientX: 300, clientY: 450 },
+    { left: 0, top: 0, width: 0, height: 900 },
+  );
+  assert.deepEqual(thin, { clientX: 300, clientY: 450 });
+});
+
 test("without a host and app in the address nothing restarts", () => {
   const page = load({
     pathname: "/steampage/stream.html",
@@ -594,7 +708,7 @@ test("the button uses the bridge's own fullscreen when there is one", () => {
   assert.deepEqual(page.calls, ["bridge"]);
 });
 
-const VIEW = "astralemu-view";
+const VIEW = "astralemu-view-2";
 const viewOf = (choice) => storage({ [VIEW]: JSON.stringify(choice) });
 const byId = (page, id) => page.body.children.find((node) => node.id === id);
 

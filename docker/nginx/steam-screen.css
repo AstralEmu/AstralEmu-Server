@@ -62,6 +62,13 @@ html.astralemu-pending body > :not(#astralemu-fullscreen) {
   right: 8rem;
 }
 
+/* The two choices stay faintly visible: a control nobody can see cannot be
+   found. Fullscreen keeps its hidden-until-hover rule. */
+#astralemu-rotate,
+#astralemu-lines {
+  opacity: 0.4;
+}
+
 #astralemu-fullscreen:hover,
 #astralemu-fullscreen:focus-visible,
 #astralemu-rotate:hover,

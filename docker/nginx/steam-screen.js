@@ -20,7 +20,9 @@
   var LIGHT = 24;
   // The viewer's own choices, kept in this browser: how the picture is turned
   // and how many lines the box renders (0 = the window's own size).
-  var VIEW_KEY = "astralemu-view";
+  // Versioned: a rotation stored before the automatic mode was removed must not
+  // keep a viewer's picture turned after a refresh.
+  var VIEW_KEY = "astralemu-view-2";
   var LINES = [0, 720, 1080, 1440, 2160];
   var TURNS = ["auto", 0, 90, 180, 270];
 
@@ -140,7 +142,8 @@
     }
   }
 
-  // Automatic: a portrait window turns the (landscape) picture a quarter turn.
+  // Automatic: a portrait window turns the (landscape) picture a quarter turn,
+  // as the RomM player did for a horizontal game on a portrait screen.
   function degrees(view) {
     if (view.turn === "auto") {
       return window.innerHeight > window.innerWidth ? 90 : 0;
@@ -165,10 +168,69 @@
     return { width: width, height: height };
   }
 
+  // How far the picture is turned now: the pointer is mapped back from it.
+  var turned = 0;
+
+  // The bridge turns a pointer position into a place on the picture from the
+  // video's bounding box, as if the picture were upright. A turned picture
+  // gets the position (and the movement, for the relative mode) it would have
+  // had upright: the event's own coordinates are replaced before the bridge
+  // reads them. Clockwise quarter turns: 90 sends the top edge to the right.
+  function upright(angle, x, y) {
+    if (angle === 90) {
+      return [y, 1 - x];
+    }
+    if (angle === 180) {
+      return [1 - x, 1 - y];
+    }
+    return [1 - y, x];
+  }
+
+  function uprightMove(angle, dx, dy, box) {
+    if (angle === 90) {
+      return [(dy * box.width) / box.height, (-dx * box.height) / box.width];
+    }
+    if (angle === 180) {
+      return [-dx, -dy];
+    }
+    return [(-dy * box.width) / box.height, (dx * box.height) / box.width];
+  }
+
+  function define(event, name, value) {
+    Object.defineProperty(event, name, { value: value, configurable: true });
+  }
+
+  function pointer(event) {
+    if (!turned) {
+      return;
+    }
+    // A turned picture is always a video of this page (turn() put it there).
+    var box = document.querySelector("video").getBoundingClientRect();
+    if (!box.width || !box.height) {
+      return;
+    }
+    var at = upright(
+      turned,
+      (event.clientX - box.left) / box.width,
+      (event.clientY - box.top) / box.height,
+    );
+    define(event, "clientX", box.left + at[0] * box.width);
+    define(event, "clientY", box.top + at[1] * box.height);
+    var by = uprightMove(
+      turned,
+      event.movementX || 0,
+      event.movementY || 0,
+      box,
+    );
+    define(event, "movementX", by[0]);
+    define(event, "movementY", by[1]);
+  }
+
   // The element is laid out in the picture's own shape, then turned, so the
   // turned picture fills the window.
   function turn(video, view) {
     var angle = degrees(view);
+    turned = angle;
     var across = angle % 180 === 90;
     var set = video.style;
     // The bridge caps the video at the window size: that cap is lifted while
@@ -328,7 +390,9 @@
 
   // The size of a stream is fixed when it starts: a window that changed size
   // (moved to another screen, fullscreen) starts it again at the new size.
-  function follow() {
+  // A window that changed by less than a restart's worth still changes the shape
+  // a turned picture has to fill: `settle` lays it out again.
+  function follow(settle) {
     var search = window.location.search || "";
     function field(name) {
       var found = new RegExp("[?&]" + name + "=([^&]*)").exec(search);
@@ -351,8 +415,8 @@
       pending += 1;
       var mine = pending;
       window.setTimeout(function () {
-        if (mine === pending) {
-          resize();
+        if (mine === pending && !resize()) {
+          settle();
         }
       }, DEBOUNCE);
     });
@@ -403,11 +467,21 @@
     button.textContent = "\u26f6";
     button.addEventListener("click", fullscreen);
     document.body.appendChild(button);
-    var resize = follow();
-    function apply(view) {
+    function lay(view) {
       var video = document.querySelector("video");
-      if (!resize() && video) {
+      if (video) {
         turn(video, view);
+      }
+    }
+    ["mousemove", "mousedown", "mouseup"].forEach(function (name) {
+      window.addEventListener(name, pointer, true);
+    });
+    var resize = follow(function () {
+      lay(readView());
+    });
+    function apply(view) {
+      if (!resize()) {
+        lay(view);
       }
     }
     chooser(
