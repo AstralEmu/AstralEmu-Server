@@ -45,6 +45,11 @@ def play(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         "ASTRALEMU_PLAY_NAME",
         "ASTRALEMU_SESSION_SWITCH",
         "ASTRALEMU_STOP_SECONDS",
+        "ASTRALEMU_DISPLAY_MIN",
+        "ASTRALEMU_DISPLAY_MAX",
+        "ASTRALEMU_DISPLAY_MODE",
+        "ASTRALEMU_DISPLAY_REFRESH",
+        "ASTRALEMU_DISPLAY_SECONDS",
     ):
         monkeypatch.delenv(name, raising=False)
     return module
@@ -460,6 +465,112 @@ def test_a_first_start_has_no_socket_to_replace(
     monkeypatch.setenv("ASTRALEMU_PLAY_SOCKET_MODE", "600")
     with play.make_server():
         assert path.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize(
+    "width,height",
+    [
+        (True, 800),
+        (1500, False),
+        (319, 800),
+        (1500, 199),
+        (7681, 800),
+        ("1500", 800),
+        (1500.0, 800),
+        (None, 800),
+    ],
+)
+def test_a_display_size_the_box_cannot_take_is_refused(
+    play: Any, width: Any, height: Any
+) -> None:
+    assert refusal(play, play.display_size, width, height) == (
+        400,
+        "invalid display size",
+    )
+
+
+def test_a_display_size_inside_the_limits_is_kept(
+    play: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert play.display_size(1500, 800) == (1500, 800)
+    monkeypatch.setenv("ASTRALEMU_DISPLAY_MAX", "1000")
+    assert refusal(play, play.display_size, 1500, 800)[0] == 400
+
+
+def test_the_session_file_adds_the_compositor_variables(
+    play: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("KEPT", "yes")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    assert "WAYLAND_DISPLAY" not in play.session_environment()
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "session-environment").write_text(
+        "WAYLAND_DISPLAY=wayland-0\nKEPT=no\n\nnot a pair\n=orphan\n", encoding="utf-8"
+    )
+    values = play.session_environment()
+    assert values["WAYLAND_DISPLAY"] == "wayland-0"
+    assert values["KEPT"] == "no"
+    assert "" not in values
+
+
+def display_script(tmp_path: Path, body: str) -> Path:
+    script = tmp_path / "set-display-mode"
+    script.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+    script.chmod(0o755)
+    return script
+
+
+def test_the_display_is_set_by_the_image_script_in_the_compositor_session(
+    play: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "session-environment").write_text(
+        "WAYLAND_DISPLAY=wayland-0\n", encoding="utf-8"
+    )
+    seen = tmp_path / "seen"
+    script = display_script(tmp_path, f'echo "$WAYLAND_DISPLAY $*" > {seen}\n')
+    monkeypatch.setenv("ASTRALEMU_DISPLAY_MODE", str(script))
+    play.set_display(1500, 800)
+    assert seen.read_text(encoding="utf-8") == "wayland-0 1500 800 60\n"
+    monkeypatch.setenv("ASTRALEMU_DISPLAY_REFRESH", "120")
+    play.set_display(1900, 912)
+    assert seen.read_text(encoding="utf-8") == "wayland-0 1900 912 120\n"
+
+
+@pytest.mark.parametrize("kind", ["fails", "missing", "hangs"])
+def test_a_display_that_cannot_change_is_reported(
+    play: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    if kind == "missing":
+        command = str(tmp_path / "absent")
+    else:
+        command = str(
+            display_script(tmp_path, "exit 1\n" if kind == "fails" else "sleep 5\n")
+        )
+    monkeypatch.setenv("ASTRALEMU_DISPLAY_MODE", command)
+    monkeypatch.setenv("ASTRALEMU_DISPLAY_SECONDS", "0.2")
+    assert refusal(play, play.set_display, 1500, 800) == (
+        502,
+        "the streaming box could not change its display",
+    )
+
+
+def test_endpoint_sets_the_display(
+    play: Any, endpoint: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_to: list[tuple[int, int]] = []
+    monkeypatch.setattr(play, "set_display", lambda *a: set_to.append(a))
+    assert endpoint({"width": 1500, "height": 800}, "/display") == (202, {"ok": True})
+    assert set_to == [(1500, 800)]
+    assert endpoint({"width": 1500}, "/display")[0] == 400
+    assert endpoint({"width": 10, "height": 800}, "/display")[0] == 400
+    assert (
+        endpoint({"width": 1500, "height": 800}, "/display", Origin="http://evil")[0]
+        == 403
+    )
+    assert set_to == [(1500, 800)]
 
 
 def test_serve_runs_until_stopped(play: Any, monkeypatch: pytest.MonkeyPatch) -> None:

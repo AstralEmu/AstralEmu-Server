@@ -39,6 +39,7 @@ function load(options = {}) {
     mouseStorage = null,
     sessionStorage: session = null,
     touchPoints = 0,
+    display = "ok",
   } = options;
   const { document, body, html } = makeDocument();
   const classes = [];
@@ -64,6 +65,8 @@ function load(options = {}) {
   };
   const opened = [];
   const errors = [];
+  const warnings = [];
+  const displays = [];
   const timers = [];
   const handlers = {};
   const posts = [];
@@ -96,7 +99,13 @@ function load(options = {}) {
   if (alone) {
     window.parent = window;
   }
-  const fetch = (url) => {
+  const fetch = (url, init) => {
+    if (url === "/_astralemu/display") {
+      displays.push({ ...init, body: JSON.parse(init.body) });
+      return display === "down"
+        ? Promise.reject(new Error("offline"))
+        : Promise.resolve({ ok: display === "ok", status: 502 });
+    }
     requested.push(url);
     const answer = answers[url];
     return Promise.resolve({
@@ -109,7 +118,10 @@ function load(options = {}) {
     window,
     document,
     fetch,
-    console: { error: (...args) => errors.push(args) },
+    console: {
+      error: (...args) => errors.push(args),
+      warn: (...args) => warnings.push(args),
+    },
   });
   const run = () => {
     const due = timers.splice(0);
@@ -125,6 +137,8 @@ function load(options = {}) {
     requested,
     opened,
     errors,
+    warnings,
+    displays,
     window,
     handlers,
     timers,
@@ -165,6 +179,11 @@ test("goes straight to the gaming app at the window's pixel size", async () => {
     "stream.html?hostId=3&appId=8&videoSize=custom" +
       "&videoSizeCustom.width=1502&videoSizeCustom.height=900",
   ]);
+  assert.deepEqual(
+    page.displays.map((call) => [call.method, call.credentials, call.body]),
+    [["POST", "same-origin", { width: 1502, height: 900 }]],
+    "the box's display takes the stream's size first",
+  );
   assert.equal(page.body.children.length, 0);
 });
 
@@ -296,7 +315,7 @@ function resized(page, width, height) {
   return page.timers.filter((timer) => timer.ms === 700);
 }
 
-test("a window that changed size starts the stream again at that size", () => {
+test("a window that changed size starts the stream again at that size", async () => {
   const page = load({
     pathname: "/steampage/stream.html",
     search: SIZED,
@@ -311,9 +330,14 @@ test("a window that changed size starts the stream again at that size", () => {
     ...resized(page, 1400, 700).slice(-1),
   ];
   due.forEach((timer) => timer.fn());
+  await flush();
   assert.deepEqual(page.posts.slice(-1), [
     [{ astralemu: "loading" }, "http://romm.test"],
   ]);
+  assert.deepEqual(
+    page.displays.map((call) => call.body),
+    [{ width: 2100, height: 1050 }],
+  );
   assert.deepEqual(page.opened, [
     "stream.html?hostId=3&appId=8&videoSize=custom" +
       "&videoSizeCustom.width=2100&videoSizeCustom.height=1050",
@@ -331,6 +355,27 @@ test("without a host and app in the address nothing restarts", () => {
   const plain = load({ pathname: "/steampage/stream.html", manual: true });
   resized(plain, 1400, 700).forEach((timer) => timer.fn());
   assert.deepEqual(plain.opened, []);
+});
+
+const OFFERED = {
+  "api/hosts": hosts({ host_id: 2, paired: "Paired" }),
+  "api/apps?host_id=2": apps("Steam Big Picture"),
+};
+
+test("a box that refuses the display size is logged and the stream still starts", async () => {
+  const page = load({ display: "refused", answers: OFFERED });
+  await flush();
+  assert.equal(page.warnings.length, 1);
+  assert.equal(page.warnings[0][1], 502);
+  assert.equal(page.opened.length, 1);
+});
+
+test("a box that cannot be reached is logged and the stream still starts", async () => {
+  const page = load({ display: "down", answers: OFFERED });
+  await flush();
+  assert.equal(page.warnings.length, 1);
+  assert.equal(page.warnings[0][1].message, "offline");
+  assert.equal(page.opened.length, 1);
 });
 
 test("the bridge's mouse mode is left alone: no write, no reload", () => {

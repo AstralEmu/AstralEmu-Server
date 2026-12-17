@@ -39,6 +39,7 @@ ADDON_DIRS = {"update", "dlc"}
 CONTAINERS = (".m3u", ".cue", ".gdi")
 SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 LOCK = threading.Lock()
+DISPLAY_LOCK = threading.Lock()
 
 
 def setting(name, default):
@@ -249,6 +250,59 @@ def play(platform, name):
         open_steam(appid)
 
 
+def session_environment():
+    """This process's variables plus the compositor's, from the session's own file."""
+    values = dict(os.environ)
+    try:
+        with open(os.path.join(RUNTIME, "session-environment"), encoding="utf-8") as handle:
+            for line in handle:
+                key, separator, value = line.strip().partition("=")
+                if separator and key:
+                    values[key] = value
+    except OSError:
+        pass
+    return values
+
+
+def display_size(width, height):
+    """A size the box's virtual display can take, or a refusal."""
+    low = int(setting("ASTRALEMU_DISPLAY_MIN", "320"))
+    high = int(setting("ASTRALEMU_DISPLAY_MAX", "7680"))
+    for side in (width, height):
+        if type(side) is not int or not low <= side <= high:
+            raise PlayError(400, "invalid display size")
+    return width, height
+
+
+def set_display(width, height):
+    """Give the box's display the stream's size.
+
+    Sunshine scales a capture that differs from the stream, and its 4:4:4 scaler
+    glues the picture to the bottom edge (a black band on top). The image's own
+    script is what Sunshine runs when it launches an app; a stream that joins the
+    running app never gets that run, so the page asks for it.
+    """
+    command = shlex.split(setting(
+        "ASTRALEMU_DISPLAY_MODE", "/usr/local/bin/steam-headless-set-display-mode"))
+    command += [str(width), str(height), setting("ASTRALEMU_DISPLAY_REFRESH", "60")]
+    with DISPLAY_LOCK:
+        try:
+            done = subprocess.run(
+                command, capture_output=True, env=session_environment(),
+                timeout=float(setting("ASTRALEMU_DISPLAY_SECONDS", "30")))
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise PlayError(502, "the streaming box could not change its display") from error
+    if done.returncode != 0:
+        raise PlayError(502, "the streaming box could not change its display")
+
+
+def fields(body, *names):
+    try:
+        return [body[name] for name in names]
+    except (KeyError, TypeError) as error:
+        raise PlayError(400, "invalid request") from error
+
+
 class Handler(BaseHTTPRequestHandler):
     def address_string(self):
         return "door"
@@ -269,7 +323,8 @@ class Handler(BaseHTTPRequestHandler):
         declared = int(length) if length.isdigit() else 0
         raw = self.rfile.read(declared) if 0 < declared <= 65536 else b""
         try:
-            if self.path != "/launch":
+            action = {"/launch": self.launch, "/display": self.display}.get(self.path)
+            if action is None:
                 raise PlayError(404, "unknown address")
             # A page of another site cannot send a JSON body without the
             # browser asking first, and its Origin is not ours.
@@ -282,10 +337,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise PlayError(400, "invalid request size")
             try:
                 body = json.loads(raw)
-                platform, name = body["platform"], body["file"]
-            except (ValueError, KeyError, TypeError) as error:
+            except ValueError as error:
                 raise PlayError(400, "invalid request") from error
-            play(platform, name)
+            action(body)
         except PlayError as error:
             self.reply(error.status, {"error": str(error)})
         except OSError as error:
@@ -293,6 +347,13 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(500, {"error": "the streaming box failed to start the game"})
         else:
             self.reply(202, {"ok": True})
+
+
+    def launch(self, body):
+        play(*fields(body, "platform", "file"))
+
+    def display(self, body):
+        set_display(*display_size(*fields(body, "width", "height")))
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):

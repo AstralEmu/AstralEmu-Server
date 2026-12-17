@@ -86,13 +86,32 @@
     );
   }
 
-  function windowUrl(hostId, appId) {
-    return streamUrl(
-      hostId,
-      appId,
-      even(window.innerWidth),
-      even(window.innerHeight),
-    );
+  // The box's display takes the stream's size before the stream starts (see
+  // astralemu-play): Sunshine would otherwise scale its capture, and its 4:4:4
+  // scaler glues the picture to the bottom edge, leaving a black band on top.
+  // A box that refuses is logged and the stream starts anyway.
+  function open(hostId, appId, width, height) {
+    return fetch("/_astralemu/display", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ width: width, height: height }),
+    })
+      .then(function (response) {
+        if (!response.ok) {
+          console.warn(
+            "astralemu: the box kept its display size",
+            response.status,
+          );
+        }
+      })
+      .catch(function (error) {
+        console.warn("astralemu: the box kept its display size", error);
+      })
+      .then(function () {
+        window.location.replace(streamUrl(hostId, appId, width, height));
+        return true;
+      });
   }
 
   // The host list arrives as JSON lines: the list, then one line per update.
@@ -117,8 +136,12 @@
         return item.title === app;
       });
       if (found) {
-        window.location.replace(windowUrl(ids[0], found.app_id));
-        return true;
+        return open(
+          ids[0],
+          found.app_id,
+          even(window.innerWidth),
+          even(window.innerHeight),
+        );
       }
       return enter(ids.slice(1));
     });
@@ -181,9 +204,7 @@
           Math.abs(height - Number(field("videoSizeCustom.height"))) >= STEP;
         if (mine === pending && field("hostId") && moved) {
           tell("loading");
-          window.location.replace(
-            streamUrl(field("hostId"), field("appId"), width, height),
-          );
+          open(field("hostId"), field("appId"), width, height);
         }
       }, DEBOUNCE);
     });
