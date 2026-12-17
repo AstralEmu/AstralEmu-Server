@@ -23,7 +23,7 @@ name=$(basename -- "$rom")
 # The game path travels in the environment, never in the command text: file
 # names may hold quotes, semicolons or $(...), and the command is run by a
 # shell ($rom itself is untrusted input from RomM's library).
-export ASTRALEMU_ROM=$rom
+export ASTRALEMU_ROM="$rom"
 
 # The launchers need the shim on the PATH and libjack on the library path.
 # Steam gets them through BASH_ENV, but this dispatcher must not depend on
@@ -58,12 +58,15 @@ cores=${HOME}/.var/app/org.libretro.RetroArch/config/retroarch/cores
 rules_dir=${HOME}/.local/share/astralemu
 
 expand() {
-    local out=$1
+    local out=$1 reference
     out=${out//\{launchers\}/$launchers}
     out=${out//\{apps\}/$apps}
     out=${out//\{cores\}/$cores}
     # A shell reference, not the path: the command below runs through sh -c.
-    out=${out//\{rom\}/'"${ASTRALEMU_ROM}"'}
+    # The rules quote {rom} themselves, so the reference goes in bare and the
+    # quotes that already surround the placeholder protect the value.
+    reference='${ASTRALEMU_ROM}'
+    out=${out//\{rom\}/$reference}
     printf %s "$out"
 }
 
