@@ -76,7 +76,8 @@ function load(options = {}) {
       replace: (url) => opened.push(url),
       reload: () => opened.push("reload"),
     },
-    navigator: touchPoints === null ? undefined : { maxTouchPoints: touchPoints },
+    navigator:
+      touchPoints === null ? undefined : { maxTouchPoints: touchPoints },
     // Already in relative mode unless a test asks otherwise: the seeding below
     // then does nothing, and the other tests are about the stream, not about
     // that first reload.

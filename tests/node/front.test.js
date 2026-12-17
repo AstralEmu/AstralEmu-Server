@@ -210,37 +210,7 @@ test("each tab frames its raw page under RomM's hidden header", () => {
   const inner = box.children[0];
   const edge = box.children[1];
   assert.equal(inner.attributes.src, "/accesspage/");
-  test("a touch device keeps the bridge's own mouse mode", () => {
-  const page = romm({ parts: [header(), main()], routes: ROM });
-  page.window.navigator.maxTouchPoints = 2;
-  page.window.history.pushState({}, "", "/steam");
-  assert.equal(page.window.localStorage.getItem("mlSettings"), null);
-});
-
-test("a window without a navigator still opens the tab", () => {
-  const page = romm({ parts: [header(), main()], routes: ROM });
-  page.window.navigator = undefined;
-  page.window.history.pushState({}, "", "/steam");
-  assert.ok(frame(page));
-});
-
-test("a storage that refuses changes does not break the tab", () => {
-  const page = romm({ parts: [header(), main()], routes: ROM });
-  page.window.localStorage.getItem = () => {
-    throw new Error("refused");
-  };
-  page.window.history.pushState({}, "", "/steam");
-  assert.ok(frame(page));
-});
-
-test("the stream tab puts the bridge in relative mouse mode", () => {
-  const page = romm({ parts: [header(), main()], routes: ROM });
-  page.window.history.pushState({}, "", "/steam");
-  const seeded = JSON.parse(page.window.localStorage.getItem("mlSettings"));
-  assert.equal(seeded.mouseMode, "relative");
-});
-
-for (const feature of [
+  for (const feature of [
     "fullscreen",
     "gamepad",
     "microphone",
@@ -277,6 +247,36 @@ for (const feature of [
   assert.equal(content.inert, false);
   assert.ok(!page.html.classList.contains("astralemu-framed"));
   assert.ok(!link.classList.contains("r-segmented-control__btn--active"));
+});
+
+test("a touch device keeps the bridge's own mouse mode", () => {
+  const page = romm({ parts: [header(), main()], routes: ROM });
+  page.window.navigator.maxTouchPoints = 2;
+  page.window.history.pushState({}, "", "/steam");
+  assert.equal(page.window.localStorage.getItem("mlSettings"), null);
+});
+
+test("a window without a navigator still opens the tab", () => {
+  const page = romm({ parts: [header(), main()], routes: ROM });
+  page.window.navigator = undefined;
+  page.window.history.pushState({}, "", "/steam");
+  assert.ok(frame(page));
+});
+
+test("a storage that refuses changes does not break the tab", () => {
+  const page = romm({ parts: [header(), main()], routes: ROM });
+  page.window.localStorage.getItem = () => {
+    throw new Error("refused");
+  };
+  page.window.history.pushState({}, "", "/steam");
+  assert.ok(frame(page));
+});
+
+test("the stream tab puts the bridge in relative mouse mode", () => {
+  const page = romm({ parts: [header(), main()], routes: ROM });
+  page.window.history.pushState({}, "", "/steam");
+  const seeded = JSON.parse(page.window.localStorage.getItem("mlSettings"));
+  assert.equal(seeded.mouseMode, "relative");
 });
 
 test("modified clicks and other clicks stay with the browser", () => {
