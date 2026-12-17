@@ -98,9 +98,12 @@ A reverse proxy in front (Traefik or any other) publishes this one service;
 nothing else needs a route.
 
 The RomM session is the only sign-in. For `/steam/` the door names the
-Moonlight user (`MOONLIGHT_USER`) in a header the bridge trusts, so the bridge
-must stay unpublished, as it is in this compose file: anyone reaching it
-directly could set that header. For `/access/` the door signs in to the desktop
+Moonlight user (`MOONLIGHT_USER`) in a header the bridge trusts: anyone
+reaching the bridge directly, without the door, could set that header. The
+bridge runs on the host network (see below) and its port (`MOONLIGHT_BIND_ADDRESS`,
+8095 by default) is therefore answerable on the box's own interfaces, which
+puts the trust on every network the box is on. Only the door's port is
+published by the stack; keep 8095 off any network the browser itself is not on. For `/access/` the door signs in to the desktop
 web UI with `SHUI_USERNAME` and `USER_PASSWORD`; if that password was changed
 inside the container, the sign-in fails until the two match again. Every RomM
 account therefore reaches the same streaming session.
@@ -150,9 +153,13 @@ pages request `/api`, `/assets`, `/rom/...` from the site root, so serving it
 under `https://host/romm/` would need RomM itself to be changed. The front door
 therefore expects the site root; `/steam/` and `/access/` are siblings of it.
 
-The Moonlight session also needs its UDP port range (40000-40100 by default)
-reachable, and `MOONLIGHT_PUBLIC_HOST` set to the address the browser uses when
-that is not the LAN address.
+The Moonlight bridge runs on the host network, as the streaming box does:
+its ICE candidates then carry the host's own addresses and its media ports are
+bound directly, where a bridge network would offer an address no browser can
+route to and the session would stall while the checks never leave. Its UDP
+range (40000-40100 by default, `MOONLIGHT_PORT_RANGE`) must be reachable from the
+browser; for a browser outside the LAN, set `MOONLIGHT_PUBLIC_HOST` to the
+address it uses.
 
 ## Controllers, keyboard layout, WebRTC
 

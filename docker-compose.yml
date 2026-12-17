@@ -227,8 +227,17 @@ services:
   moonlight:
     image: ${MOONLIGHT_IMAGE:-mrcreativ3001/moonlight-web-stream:latest}
     restart: unless-stopped
+    # Host networking: the bridge's ICE candidates must carry an address the
+    # browser can reach. On a bridge it offers the bridge's own private
+    # address, which nothing outside the engine routes to, and the session
+    # stalls while its checks never leave. On the host it offers the box's
+    # real addresses and owns the media ports directly, with no port mapping
+    # to keep in step.
+    network_mode: host
     environment:
-      BIND_ADDRESS: 0.0.0.0:8080
+      # The front door reaches it through the host gateway, as it does
+      # steam-headless. 8080 is Steam's own debugging port on the host network.
+      BIND_ADDRESS: ${MOONLIGHT_BIND_ADDRESS:-0.0.0.0:8095}
       # Served under the same path by the front door. No trailing slash: with
       # one this build answers the page but serves no asset (/steampage/index.js
       # 404), which leaves a blank screen.
@@ -242,9 +251,6 @@ services:
       # Accounts, hosts and pairing state. The image runs as uid 999:
       # steam-init sets the owner before this service starts.
       - ${MOONLIGHT_DATA_DIR:-./data/moonlight}:/moonlight-web/server
-    ports:
-      # The WebRTC media path: the range must match WEBRTC_PORT_RANGE.
-      - "${MOONLIGHT_PORT_RANGE_PUBLISH:-40000-40100:40000-40100}/udp"
 
   # The front door: RomM and the stream on one origin, so any reverse proxy in
   # front of it (Traefik or other) only publishes this one port/path.
@@ -256,11 +262,13 @@ services:
       args:
         NGINX_BASE_IMAGE: ${NGINX_BASE_IMAGE:-nginx:alpine}
     restart: unless-stopped
-    # steam-headless runs on the host network, so its name is not on the
-    # stack network: point it at the host (Docker and Podman both resolve
-    # host-gateway), where Sunshine (47990) and SHUI (8483) listen.
+    # steam-headless and moonlight run on the host network, so their names
+    # are not on the stack network: point them at the host (Docker and Podman
+    # both resolve host-gateway), where Sunshine (47990), SHUI (8483) and the
+    # bridge (8095) listen.
     extra_hosts:
       - "steam-headless:host-gateway"
+      - "moonlight:host-gateway"
     environment:
       # The RomM session is the only sign-in: the door signs in to the desktop
       # web UI and names the Moonlight user on the visitor's behalf.
