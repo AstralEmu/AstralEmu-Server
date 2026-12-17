@@ -4,6 +4,7 @@ import http.client
 import importlib.machinery
 import importlib.util
 import json
+import os
 import runpy
 import signal
 import socket
@@ -273,11 +274,33 @@ def test_a_missing_shortcut_is_reported(play: Any, tmp_path: Path) -> None:
     assert refusal(play, play.play_appid, vdf)[0] == 503
 
 
+def started(script: str, environment: dict[str, str]) -> subprocess.Popen[bytes]:
+    """A child that has exec'd, so its environment is readable in /proc.
+
+    Popen returns as soon as the fork happened: until the child execs, the
+    kernel shows no environment for it, and a scan of /proc at that instant
+    finds no process for the marker (measured: 379 misses out of 400
+    immediate reads). The child reports its exec through a pipe first.
+    """
+    read_fd, write_fd = os.pipe()
+    child = subprocess.Popen(
+        ["sh", "-c", f"echo ready >&{write_fd}; {script}"],
+        env=environment,
+        pass_fds=(write_fd,),
+    )
+    os.close(write_fd)
+    try:
+        assert os.read(read_fd, 6) == b"ready\n"
+    finally:
+        os.close(read_fd)
+    return child
+
+
 def test_the_previous_game_is_ended(play: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     environment = {"SteamAppId": "4242"}
     games = [
-        subprocess.Popen(["sleep", "60"], env=environment),
-        subprocess.Popen(["sh", "-c", "trap '' TERM; sleep 60"], env=environment),
+        started("exec sleep 60", environment),
+        started("trap '' TERM; sleep 60", environment),
     ]
     try:
         pids = {game.pid for game in games}
