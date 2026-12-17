@@ -128,3 +128,17 @@ def test_the_gaming_app_is_named_the_same_on_both_sides() -> None:
     )
     assert value in service("steam-headless")
     assert value in service("nginx")
+
+
+def test_a_missing_session_is_redirected_from_every_gated_page() -> None:
+    # The gate answers 403 (RomM's 401 is translated), so error_page must name
+    # 403: a 401 there never matches and the visitor gets a bare refusal.
+    gated = [
+        block
+        for block in re.findall(r"location [^{]+\{(.*?)\n        \}", CONF, re.DOTALL)
+        if "auth_request /_romm_auth;" in block
+    ]
+    assert gated, "no gated location found"
+    for block in gated:
+        assert "error_page 403" in block, block
+        assert "error_page 401" not in block, block
