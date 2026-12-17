@@ -210,7 +210,14 @@ test("each tab frames its raw page under RomM's hidden header", () => {
   const inner = box.children[0];
   const edge = box.children[1];
   assert.equal(inner.attributes.src, "/accesspage/");
-  for (const feature of ["fullscreen", "gamepad", "microphone", "autoplay"]) {
+  for (const feature of [
+    "fullscreen",
+    "gamepad",
+    "microphone",
+    "autoplay",
+    "pointer-lock",
+    "keyboard-map",
+  ]) {
     assert.ok(inner.attributes.allow.includes(feature));
   }
   assert.ok(inner.attributes.allow.includes("clipboard-write"));

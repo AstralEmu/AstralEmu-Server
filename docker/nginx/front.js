@@ -15,7 +15,8 @@
   var FRAMED = "astralemu-framed";
   var REVEAL = "astralemu-reveal";
   var ALLOW =
-    "fullscreen; gamepad; microphone; autoplay; clipboard-read; clipboard-write";
+    "fullscreen; gamepad; microphone; autoplay; clipboard-read; clipboard-write; " +
+    "pointer-lock; keyboard-map";
   var TABS = {
     "/steam": { title: "Steam", page: "/steampage/", cover: true },
     "/access": { title: "Access", page: "/accesspage/" },
