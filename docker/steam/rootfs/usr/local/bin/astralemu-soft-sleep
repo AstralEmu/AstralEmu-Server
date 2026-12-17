@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Soft sleep for a container that cannot suspend its host.
+
+Steam's "Mettre en veille" asks logind to suspend. The container shares the
+host kernel, so a real suspend is neither possible nor wanted. This program
+stands in for systemd-sleep: logind announces the sleep (PrepareForSleep true),
+runs this as systemd-suspend.service, and announces the resume (PrepareForSleep
+false) when it returns. It returns on the first input event, from any device
+(mouse, keyboard, pad, pen), so any input wakes Steam.
+
+Events during the grace period are drained first: they belong to the click or
+key press that started the sleep.
+"""
+
+import errno
+import glob
+import os
+import select
+import struct
+import sys
+import time
+
+INPUT_GLOB = os.environ.get("ASTRALEMU_SLEEP_INPUT_GLOB", "/dev/input/event*")
+GRACE = float(os.environ.get("ASTRALEMU_SLEEP_GRACE", "3"))
+RESCAN = float(os.environ.get("ASTRALEMU_SLEEP_RESCAN", "5"))
+EVENT = struct.Struct("llHHi")  # struct input_event: time (2 longs), type, code, value
+ACTIVITY = {1, 2, 3}  # EV_KEY, EV_REL, EV_ABS; EV_SYN and EV_MSC are bookkeeping
+
+
+def attach(devices: dict[str, int]) -> None:
+    """Open the input devices that appeared since the last scan."""
+    for path in glob.glob(INPUT_GLOB):
+        if path not in devices:
+            try:
+                devices[path] = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+            except OSError:
+                continue
+
+
+def detach(devices: dict[str, int], path: str) -> None:
+    os.close(devices.pop(path))
+
+
+def poll(devices: dict[str, int], timeout: float) -> bool:
+    """Wait up to timeout seconds; True when a device reported real activity."""
+    by_fd = {fd: path for path, fd in devices.items()}
+    ready, _, _ = select.select(list(by_fd), [], [], timeout)
+    active = False
+    for fd in ready:
+        try:
+            data = os.read(fd, EVENT.size * 64)
+        except OSError as err:
+            if err.errno not in (errno.EAGAIN, errno.EINTR):
+                detach(devices, by_fd[fd])
+            continue
+        if not data:  # the device went away
+            detach(devices, by_fd[fd])
+            continue
+        for offset in range(0, len(data) - EVENT.size + 1, EVENT.size):
+            if EVENT.unpack_from(data, offset)[2] in ACTIVITY:
+                active = True
+    return active
+
+
+def main() -> int:
+    devices: dict[str, int] = {}
+    attach(devices)
+    end = time.monotonic() + GRACE
+    while time.monotonic() < end:
+        poll(devices, min(0.2, max(0.0, end - time.monotonic())))
+    print("astralemu-soft-sleep: asleep, any input wakes Steam", file=sys.stderr, flush=True)
+    while True:
+        if devices and poll(devices, RESCAN):
+            print("astralemu-soft-sleep: input seen, waking", file=sys.stderr, flush=True)
+            return 0
+        if not devices:
+            time.sleep(RESCAN)
+        attach(devices)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
