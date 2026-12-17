@@ -159,9 +159,17 @@ shim_body=$(cat <<'SHIM'
 real=/usr/bin/flatpak
 [ "$1" = run ] || exec "${real}" "$@"
 shift
-# flatpak options come before the app id; none of them apply to a native binary.
+command=
+# flatpak options come before the app id; none of them apply to a native
+# binary, except --command: EmuDeck runs its configuration steps as
+# "flatpak run --command=sh <app> -c <script>", so the script arrived at the
+# emulator binary as a file to open and raised a dialog over the session
+# (measured on CT140: dolphin.AppImage -c "<bash loop>"). The native build has
+# no sandbox, so the command runs directly with the remaining arguments.
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        --command=*) command=${1#--command=}; shift ;;
+        --command) command=${2:-}; shift 2 ;;
         -*) shift ;;
         *) break ;;
     esac
@@ -179,6 +187,10 @@ for arg in "$@"; do
     args+=("${arg%\"}")
 done
 set -- "${args[@]}"
+# --command wins over the app id, as it does in flatpak.
+if [ -n "${command}" ]; then
+    exec "${command}" "$@"
+fi
 home=${HOME:-/home/steamheadless}
 case "${appid}" in
     org.libretro.RetroArch)
