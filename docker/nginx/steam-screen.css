@@ -37,9 +37,7 @@ html.astralemu-pending body > :not(#astralemu-fullscreen) {
   display: none !important;
 }
 
-#astralemu-fullscreen,
-#astralemu-rotate,
-#astralemu-lines {
+#astralemu-fullscreen {
   position: fixed;
   right: 0;
   bottom: 0;
@@ -54,26 +52,7 @@ html.astralemu-pending body > :not(#astralemu-fullscreen) {
   opacity: 0;
 }
 
-#astralemu-rotate {
-  right: 4rem;
-}
-
-#astralemu-lines {
-  right: 8rem;
-}
-
-/* The two choices stay faintly visible: a control nobody can see cannot be
-   found. Fullscreen keeps its hidden-until-hover rule. */
-#astralemu-rotate,
-#astralemu-lines {
-  opacity: 0.4;
-}
-
 #astralemu-fullscreen:hover,
-#astralemu-fullscreen:focus-visible,
-#astralemu-rotate:hover,
-#astralemu-rotate:focus-visible,
-#astralemu-lines:hover,
-#astralemu-lines:focus-visible {
+#astralemu-fullscreen:focus-visible {
   opacity: 1;
 }

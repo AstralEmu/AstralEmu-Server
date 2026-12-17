@@ -18,13 +18,6 @@
   var SAMPLE_WIDTH = 32;
   var SAMPLE_HEIGHT = 18;
   var LIGHT = 24;
-  // The viewer's own choices, kept in this browser: how the picture is turned
-  // and how many lines the box renders (0 = the window's own size).
-  // Versioned: a rotation stored before the automatic mode was removed must not
-  // keep a viewer's picture turned after a refresh.
-  var VIEW_KEY = "astralemu-view-2";
-  var LINES = [0, 720, 1080, 1440, 2160];
-  var TURNS = ["auto", 0, 90, 180, 270];
 
   // While this script decides, then while the stream connects, a loading cover
   // stands in for the bridge's own pages: its host list, redirects and
@@ -108,153 +101,10 @@
       });
   }
 
-  // Video dimensions are even for the encoder.
-  function evenPixels(pixels) {
-    return pixels - (pixels % 2);
-  }
-
-  // The window's length in device pixels.
+  // Video dimensions are the window's in device pixels, even for the encoder.
   function even(length) {
-    return evenPixels(Math.round(length * window.devicePixelRatio));
-  }
-
-  function readView() {
-    var view = { lines: 0, turn: "auto" };
-    try {
-      var stored = JSON.parse(window.localStorage.getItem(VIEW_KEY));
-      if (stored && LINES.indexOf(stored.lines) >= 0) {
-        view.lines = stored.lines;
-      }
-      if (stored && TURNS.indexOf(stored.turn) >= 0) {
-        view.turn = stored.turn;
-      }
-    } catch {
-      // An unreadable choice leaves the defaults.
-    }
-    return view;
-  }
-
-  function writeView(view) {
-    try {
-      window.localStorage.setItem(VIEW_KEY, JSON.stringify(view));
-    } catch {
-      // A browser that refuses storage keeps the choice for this page only.
-    }
-  }
-
-  // Automatic: a portrait window turns the (landscape) picture a quarter turn,
-  // as the RomM player did for a horizontal game on a portrait screen.
-  function degrees(view) {
-    if (view.turn === "auto") {
-      return window.innerHeight > window.innerWidth ? 90 : 0;
-    }
-    return view.turn;
-  }
-
-  // What the box renders: the window's shape, swapped when the picture is
-  // turned a quarter, at the chosen number of lines.
-  function streamSize(view) {
-    var width = even(window.innerWidth);
-    var height = even(window.innerHeight);
-    if (degrees(view) % 180 === 90) {
-      var across = width;
-      width = height;
-      height = across;
-    }
-    if (view.lines) {
-      width = evenPixels(Math.round((view.lines * width) / height));
-      height = view.lines;
-    }
-    return { width: width, height: height };
-  }
-
-  // How far the picture is turned now: the pointer is mapped back from it.
-  var turned = 0;
-
-  // The bridge turns a pointer position into a place on the picture from the
-  // video's bounding box, as if the picture were upright. A turned picture
-  // gets the position (and the movement, for the relative mode) it would have
-  // had upright: the event's own coordinates are replaced before the bridge
-  // reads them. Clockwise quarter turns: 90 sends the top edge to the right.
-  function upright(angle, x, y) {
-    if (angle === 90) {
-      return [y, 1 - x];
-    }
-    if (angle === 180) {
-      return [1 - x, 1 - y];
-    }
-    return [1 - y, x];
-  }
-
-  function uprightMove(angle, dx, dy, box) {
-    if (angle === 90) {
-      return [(dy * box.width) / box.height, (-dx * box.height) / box.width];
-    }
-    if (angle === 180) {
-      return [-dx, -dy];
-    }
-    return [(-dy * box.width) / box.height, (dx * box.height) / box.width];
-  }
-
-  function define(event, name, value) {
-    Object.defineProperty(event, name, { value: value, configurable: true });
-  }
-
-  function pointer(event) {
-    if (!turned) {
-      return;
-    }
-    // A turned picture is always a video of this page (turn() put it there).
-    var box = document.querySelector("video").getBoundingClientRect();
-    if (!box.width || !box.height) {
-      return;
-    }
-    var at = upright(
-      turned,
-      (event.clientX - box.left) / box.width,
-      (event.clientY - box.top) / box.height,
-    );
-    define(event, "clientX", box.left + at[0] * box.width);
-    define(event, "clientY", box.top + at[1] * box.height);
-    var by = uprightMove(
-      turned,
-      event.movementX || 0,
-      event.movementY || 0,
-      box,
-    );
-    define(event, "movementX", by[0]);
-    define(event, "movementY", by[1]);
-  }
-
-  // The element is laid out in the picture's own shape, then turned, so the
-  // turned picture fills the window.
-  function turn(video, view) {
-    var angle = degrees(view);
-    turned = angle;
-    var across = angle % 180 === 90;
-    var set = video.style;
-    // The bridge caps the video at the window size: that cap is lifted while
-    // the picture is turned, and given back when it is not.
-    if (!video.astralemuOwn) {
-      if (!angle) {
-        return;
-      }
-      video.astralemuOwn = { maxWidth: set.maxWidth, maxHeight: set.maxHeight };
-    }
-    set.maxWidth = angle ? "none" : video.astralemuOwn.maxWidth;
-    set.maxHeight = angle ? "none" : video.astralemuOwn.maxHeight;
-    set.position = angle ? "fixed" : "";
-    set.left = angle ? "50%" : "";
-    set.top = angle ? "50%" : "";
-    set.width = angle
-      ? (across ? window.innerHeight : window.innerWidth) + "px"
-      : "";
-    set.height = angle
-      ? (across ? window.innerWidth : window.innerHeight) + "px"
-      : "";
-    set.transform = angle
-      ? "translate(-50%, -50%) rotate(" + angle + "deg)"
-      : "";
+    var pixels = Math.round(length * window.devicePixelRatio);
+    return pixels - (pixels % 2);
   }
 
   function streamUrl(hostId, appId, width, height) {
@@ -320,8 +170,12 @@
         return item.title === app;
       });
       if (found) {
-        var size = streamSize(readView());
-        return open(ids[0], found.app_id, size.width, size.height);
+        return open(
+          ids[0],
+          found.app_id,
+          even(window.innerWidth),
+          even(window.innerHeight),
+        );
       }
       return enter(ids.slice(1));
     });
@@ -377,7 +231,6 @@
   function waitForPicture(left) {
     var video = document.querySelector("video");
     if (video && video.readyState >= 3 && video.currentTime > 0 && lit(video)) {
-      turn(video, readView());
       window.setTimeout(coverOff, SETTLE);
     } else if (left > 0) {
       window.setTimeout(function () {
@@ -390,59 +243,28 @@
 
   // The size of a stream is fixed when it starts: a window that changed size
   // (moved to another screen, fullscreen) starts it again at the new size.
-  // A window that changed by less than a restart's worth still changes the shape
-  // a turned picture has to fill: `settle` lays it out again.
-  function follow(settle) {
+  function follow() {
     var search = window.location.search || "";
     function field(name) {
       var found = new RegExp("[?&]" + name + "=([^&]*)").exec(search);
       return found ? found[1] : "";
-    }
-    // Starts the stream again when the wanted size is not the running one.
-    function resize() {
-      var size = streamSize(readView());
-      var moved =
-        Math.abs(size.width - Number(field("videoSizeCustom.width"))) >= STEP ||
-        Math.abs(size.height - Number(field("videoSizeCustom.height"))) >= STEP;
-      if (field("hostId") && moved) {
-        tell("loading");
-        open(field("hostId"), field("appId"), size.width, size.height);
-      }
-      return moved;
     }
     var pending = 0;
     window.addEventListener("resize", function () {
       pending += 1;
       var mine = pending;
       window.setTimeout(function () {
-        if (mine === pending && !resize()) {
-          settle();
+        var width = even(window.innerWidth);
+        var height = even(window.innerHeight);
+        var moved =
+          Math.abs(width - Number(field("videoSizeCustom.width"))) >= STEP ||
+          Math.abs(height - Number(field("videoSizeCustom.height"))) >= STEP;
+        if (mine === pending && field("hostId") && moved) {
+          tell("loading");
+          open(field("hostId"), field("appId"), width, height);
         }
       }, DEBOUNCE);
     });
-    return resize;
-  }
-
-  // One button per choice: each press goes to the next value and is kept.
-  function chooser(id, label, symbol, values, key, describe, change) {
-    var button = document.createElement("button");
-    button.id = id;
-    button.setAttribute("type", "button");
-    button.textContent = symbol;
-    function show() {
-      var text = label + ": " + describe(readView()[key]);
-      button.setAttribute("aria-label", text);
-      button.setAttribute("title", text);
-    }
-    button.addEventListener("click", function () {
-      var view = readView();
-      view[key] = values[(values.indexOf(view[key]) + 1) % values.length];
-      writeView(view);
-      show();
-      change(view);
-    });
-    show();
-    document.body.appendChild(button);
   }
 
   function fullscreen() {
@@ -467,45 +289,7 @@
     button.textContent = "\u26f6";
     button.addEventListener("click", fullscreen);
     document.body.appendChild(button);
-    function lay(view) {
-      var video = document.querySelector("video");
-      if (video) {
-        turn(video, view);
-      }
-    }
-    ["mousemove", "mousedown", "mouseup"].forEach(function (name) {
-      window.addEventListener(name, pointer, true);
-    });
-    var resize = follow(function () {
-      lay(readView());
-    });
-    function apply(view) {
-      if (!resize()) {
-        lay(view);
-      }
-    }
-    chooser(
-      "astralemu-rotate",
-      "Rotation",
-      "\u21bb",
-      TURNS,
-      "turn",
-      function (value) {
-        return value === "auto" ? value : value + "\u00b0";
-      },
-      apply,
-    );
-    chooser(
-      "astralemu-lines",
-      "Resolution",
-      "\u25a4",
-      LINES,
-      "lines",
-      function (value) {
-        return value ? value + "p" : "window";
-      },
-      apply,
-    );
+    follow();
     waitForPicture(POLLS);
   }
 
