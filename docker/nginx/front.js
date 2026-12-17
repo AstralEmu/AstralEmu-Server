@@ -283,6 +283,21 @@
     document.documentElement.classList.toggle(REVEAL, shown);
   }
 
+  // The pointer leaving the header hides it again, wherever it goes. The frame
+  // begins at the header's own bottom edge, so its entry cannot tell "back to
+  // the game" from "reaching for the menu": measured in Chromium, the crossing
+  // enters the frame at clientY equal to the header's height. That equality is
+  // the normal way down, so the header follows the pointer, not a coordinate.
+  function followPointer(bar) {
+    if (bar.astralemuFollows) {
+      return;
+    }
+    bar.astralemuFollows = true;
+    bar.addEventListener("pointerleave", function () {
+      reveal(false);
+    });
+  }
+
   // The header hides over the frame and comes back at the top edge. Keyboard and
   // gamepad input go to whatever has the focus: give it to the frame.
   // The bridge's own mouse setting. Its default, "follow", sends absolute
@@ -374,6 +389,9 @@
     var bar = document.querySelector(".r-nav-bar");
     // No header means no RomM session yet (login page): nothing to frame.
     var due = TABS[path] && bar ? path : null;
+    if (bar) {
+      followPointer(bar);
+    }
     syncFullscreen(bar, due);
     if ((box ? box.getAttribute("data-path") : null) === due) {
       return;

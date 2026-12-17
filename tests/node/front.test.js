@@ -299,6 +299,28 @@ test("the header stays while the pointer is still on it", () => {
   assert.ok(!page.html.classList.contains("astralemu-reveal"));
 });
 
+test("the header goes when the pointer leaves it", () => {
+  const bar = header();
+  bar.offsetHeight = 64;
+  const page = romm({ pathname: "/steam", parts: [bar, main()] });
+  const box = frame(page);
+  const inner = box.children[0];
+  const edge = box.children[2];
+  edge.fire("pointerenter");
+  assert.ok(page.html.classList.contains("astralemu-reveal"));
+  // The normal way down crosses into the frame at the header's own bottom edge,
+  // where the frame reports clientY equal to the header's height (measured in
+  // Chromium); that alone must not keep the header over the game.
+  inner.fire("pointerenter", { clientY: 64 });
+  assert.ok(page.html.classList.contains("astralemu-reveal"));
+  bar.fire("pointerleave", {});
+  assert.ok(!page.html.classList.contains("astralemu-reveal"));
+  // One listener, however many times RomM redraws its header.
+  page.mutate();
+  page.mutate();
+  assert.equal(bar.listeners.pointerleave.length, 1);
+});
+
 test("modified clicks and other clicks stay with the browser", () => {
   const link = element("a", { "data-astralemu-nav": "", href: "/steam" });
   const other = element("a", { href: "/search" });
