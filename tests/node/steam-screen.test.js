@@ -23,6 +23,9 @@ function storage(initial = {}) {
     setItem: (name, value) => {
       data[name] = String(value);
     },
+    removeItem: (name) => {
+      delete data[name];
+    },
     data,
   };
 }
@@ -82,9 +85,7 @@ function load(options = {}) {
     navigator:
       touchPoints === null ? undefined : { maxTouchPoints: touchPoints },
     // The page never writes these: tests pass their own stores to prove it.
-    localStorage:
-      mouseStorage ||
-      storage({ mlSettings: JSON.stringify({ mouseMode: "relative" }) }),
+    localStorage: mouseStorage || storage(),
     sessionStorage: session || storage(),
     parent: { postMessage: (...args) => posts.push(args) },
     innerWidth: 1001,
@@ -385,8 +386,61 @@ test("the bridge's mouse mode is left alone: no write, no reload", () => {
   assert.equal(page.window.sessionStorage.getItem("astralemu-mouse"), null);
 });
 
-test("a relative mode already saved is left alone", () => {
-  const page = load();
+test("the relative mode the old page forced is removed, with one reload", () => {
+  const page = load({
+    mouseStorage: storage({
+      mlSettings: JSON.stringify({ mouseMode: "relative" }),
+    }),
+  });
+  assert.equal(page.window.localStorage.getItem("mlSettings"), null);
+  assert.equal(
+    page.window.sessionStorage.getItem("astralemu-mouse-repaired"),
+    "1",
+  );
+  assert.deepEqual(page.opened, ["reload"]);
+  assert.deepEqual(page.posts, [], "nothing is drawn before the reload");
+});
+
+test("the user's own settings are left alone", () => {
+  const mine = { mouseMode: "localCursor", localCursorSensitivity: 2 };
+  const page = load({
+    mouseStorage: storage({ mlSettings: JSON.stringify(mine) }),
+  });
+  assert.deepEqual(
+    page.window.localStorage.getItem("mlSettings"),
+    JSON.stringify(mine),
+  );
+  assert.deepEqual(page.opened, []);
+});
+
+test("any other stored shape is left alone", () => {
+  for (const stored of [
+    { mouseMode: "relative", fps: 30 },
+    { mouseMode: "follow" },
+    { videoSize: "custom" },
+    [],
+  ]) {
+    const page = load({
+      mouseStorage: storage({ mlSettings: JSON.stringify(stored) }),
+    });
+    assert.deepEqual(page.opened, [], JSON.stringify(stored));
+  }
+});
+
+test("a second load in the same session does not repair again", () => {
+  const page = load({
+    mouseStorage: storage({
+      mlSettings: JSON.stringify({ mouseMode: "relative" }),
+    }),
+    sessionStorage: storage({ "astralemu-mouse-repaired": "1" }),
+  });
+  assert.deepEqual(page.opened, []);
+  assert.notEqual(page.window.localStorage.getItem("mlSettings"), null);
+});
+
+test("a stored value that is not JSON is left alone", () => {
+  const page = load({ mouseStorage: storage({ mlSettings: "not json" }) });
+  assert.equal(page.window.localStorage.getItem("mlSettings"), "not json");
   assert.deepEqual(page.opened, []);
 });
 
@@ -419,14 +473,15 @@ test("a session store that refuses reads leaves the bridge's own mode", () => {
   assert.deepEqual(page.opened, []);
 });
 
-test("a page without a navigator still reads the saved mode", () => {
+test("a page without a navigator still repairs the old forced mode", () => {
   const page = load({
     mouseStorage: storage({
       mlSettings: JSON.stringify({ mouseMode: "relative" }),
     }),
     touchPoints: null,
   });
-  assert.deepEqual(page.opened, []);
+  assert.equal(page.window.localStorage.getItem("mlSettings"), null);
+  assert.deepEqual(page.opened, ["reload"]);
 });
 
 test("the seeding happens once per session", () => {

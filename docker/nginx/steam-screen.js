@@ -18,6 +18,34 @@
   // connection steps are not for the viewer.
   var cover = null;
 
+  // An earlier version of this page forced the bridge into its relative mode
+  // by writing {"mouseMode":"relative"} into its settings. In relative mode
+  // the streamed pointer drifts from the browser's (deltas, no capture), and
+  // the value outlives the code that wrote it. The bridge itself always saves
+  // its whole settings object, so that lone key can only be the old seed:
+  // remove it once and reload, so the bridge reads its own default (absolute,
+  // which lands the pointer exactly).
+  function repairMouseMode() {
+    try {
+      if (window.sessionStorage.getItem("astralemu-mouse-repaired")) {
+        return false;
+      }
+      var raw = window.localStorage.getItem("mlSettings");
+      var stored = raw === null ? null : JSON.parse(raw);
+      var keys =
+        stored && typeof stored === "object" ? Object.keys(stored) : [];
+      if (keys.length === 1 && stored.mouseMode === "relative") {
+        window.localStorage.removeItem("mlSettings");
+        window.sessionStorage.setItem("astralemu-mouse-repaired", "1");
+        window.location.reload();
+        return true;
+      }
+    } catch {
+      // A storage that refuses reads leaves the bridge's own mode alone.
+    }
+    return false;
+  }
+
   // The page that frames this one keeps its own cover over the reloads.
   function tell(kind) {
     if (window.parent !== window) {
@@ -238,6 +266,9 @@
 
   // The stylesheet hides the page from the first paint; the class marks it.
   document.documentElement.classList.add("astralemu-pending");
+  if (repairMouseMode()) {
+    return;
+  }
   coverOn();
   if (/\/stream\.html$/.test(window.location.pathname)) {
     bare();
