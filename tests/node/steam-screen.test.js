@@ -14,6 +14,19 @@ const SCRIPT = path.join(
   "steam-screen.js",
 );
 
+// A Storage stand-in: the bridge keeps its settings in localStorage, and this
+// script seeds the mouse mode there before the bridge starts.
+function storage(initial = {}) {
+  const data = { ...initial };
+  return {
+    getItem: (name) => (name in data ? data[name] : null),
+    setItem: (name, value) => {
+      data[name] = String(value);
+    },
+    data,
+  };
+}
+
 function load(options = {}) {
   const {
     pathname = "/steampage/",
@@ -23,6 +36,9 @@ function load(options = {}) {
     manual = false,
     video = null,
     alone = false,
+    mouseStorage = null,
+    sessionStorage: session = null,
+    touchPoints = 0,
   } = options;
   const { document, body, html } = makeDocument();
   const classes = [];
@@ -58,7 +74,16 @@ function load(options = {}) {
       search,
       origin: "http://romm.test",
       replace: (url) => opened.push(url),
+      reload: () => opened.push("reload"),
     },
+    navigator: touchPoints === null ? undefined : { maxTouchPoints: touchPoints },
+    // Already in relative mode unless a test asks otherwise: the seeding below
+    // then does nothing, and the other tests are about the stream, not about
+    // that first reload.
+    localStorage:
+      mouseStorage ||
+      storage({ mlSettings: JSON.stringify({ mouseMode: "relative" }) }),
+    sessionStorage: session || storage(),
     parent: { postMessage: (...args) => posts.push(args) },
     innerWidth: 1001,
     innerHeight: 600,
@@ -307,6 +332,75 @@ test("without a host and app in the address nothing restarts", () => {
   const plain = load({ pathname: "/steampage/stream.html", manual: true });
   resized(plain, 1400, 700).forEach((timer) => timer.fn());
   assert.deepEqual(plain.opened, []);
+});
+
+test("the bridge is put in relative mouse mode, once, with a reload", () => {
+  const page = load({ mouseStorage: storage({}) });
+  assert.deepEqual(page.opened, ["reload"]);
+  assert.equal(
+    JSON.parse(page.window.localStorage.getItem("mlSettings")).mouseMode,
+    "relative",
+  );
+  assert.equal(page.window.sessionStorage.getItem("astralemu-mouse"), "1");
+});
+
+test("a relative mode already saved is left alone", () => {
+  const page = load();
+  assert.deepEqual(page.opened, []);
+});
+
+test("a storage that refuses reads leaves the bridge's own mode", () => {
+  const page = load({
+    mouseStorage: {
+      getItem: () => {
+        throw new Error("refused");
+      },
+      setItem: () => {
+        throw new Error("refused");
+      },
+    },
+  });
+  assert.deepEqual(page.opened, []);
+});
+
+test("a session store that refuses reads leaves the bridge's own mode", () => {
+  const page = load({
+    mouseStorage: storage({}),
+    sessionStorage: {
+      getItem: () => {
+        throw new Error("refused");
+      },
+      setItem: () => {
+        throw new Error("refused");
+      },
+    },
+  });
+  assert.deepEqual(page.opened, []);
+});
+
+test("a page without a navigator still reads the saved mode", () => {
+  const page = load({
+    mouseStorage: storage({
+      mlSettings: JSON.stringify({ mouseMode: "relative" }),
+    }),
+    touchPoints: null,
+  });
+  assert.deepEqual(page.opened, []);
+});
+
+test("the seeding happens once per session", () => {
+  const session = storage({ "astralemu-mouse": "1" });
+  const page = load({ mouseStorage: storage({}), sessionStorage: session });
+  assert.deepEqual(page.opened, []);
+});
+
+test("a touch device keeps the bridge's own absolute mode", () => {
+  const page = load({
+    mouseStorage: storage({}),
+    touchPoints: 2,
+  });
+  assert.deepEqual(page.opened, []);
+  assert.equal(page.window.localStorage.getItem("mlSettings"), null);
 });
 
 test("the button uses the bridge's own fullscreen when there is one", () => {

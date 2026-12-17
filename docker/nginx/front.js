@@ -285,7 +285,30 @@
 
   // The header hides over the frame and comes back at the top edge. Keyboard and
   // gamepad input go to whatever has the focus: give it to the frame.
+  // The bridge's own mouse setting. Its default, "follow", sends absolute
+  // positions, and Sunshine's absolute handling does not move the pointer on
+  // this session (upstream Sunshine issue 3696); "relative" is what Moonlight
+  // itself does and what the bridge author recommends (issue 80). Set here,
+  // before the framed page starts, because the bridge reads its settings at
+  // startup; touch devices keep the bridge's own absolute mode.
+  function relativeMouse() {
+    try {
+      if ((window.navigator || {}).maxTouchPoints > 0) {
+        return;
+      }
+      var saved = JSON.parse(window.localStorage.getItem("mlSettings") || "{}");
+      if (saved.mouseMode === "relative") {
+        return;
+      }
+      saved.mouseMode = "relative";
+      window.localStorage.setItem("mlSettings", JSON.stringify(saved));
+    } catch {
+      // Storage refused (private mode): the bridge keeps its own default.
+    }
+  }
+
   function frame(path) {
+    relativeMouse();
     var box = document.createElement("div");
     box.id = "astralemu-frame";
     box.setAttribute("data-path", path);

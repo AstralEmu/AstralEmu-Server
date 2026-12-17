@@ -5,6 +5,48 @@
   "use strict";
 
   var app = document.currentScript.getAttribute("data-app");
+  // The bridge's own mouse setting. Its default, "follow", sends absolute
+  // positions, and Sunshine's absolute handling does not move the pointer on
+  // this session (upstream Sunshine issue 3696); "relative" is what Moonlight
+  // itself does and what the bridge author recommends (issue 80). Seeded once,
+  // then the page reloads: the bridge reads its settings when it starts.
+  var MOUSE = "mlSettings";
+  function preferRelative() {
+    try {
+      if ((window.navigator || {}).maxTouchPoints > 0) {
+        return false;
+      }
+      var saved = JSON.parse(window.localStorage.getItem(MOUSE) || "{}");
+      if (saved.mouseMode === "relative") {
+        return false;
+      }
+      saved.mouseMode = "relative";
+      window.localStorage.setItem(MOUSE, JSON.stringify(saved));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function seedMouse() {
+    try {
+      if (window.sessionStorage.getItem("astralemu-mouse")) {
+        return false;
+      }
+      if (!preferRelative()) {
+        return false;
+      }
+      window.sessionStorage.setItem("astralemu-mouse", "1");
+      window.location.reload();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  if (seedMouse()) {
+    return;
+  }
+
   // A resize smaller than this (device pixels) is not worth a new stream.
   var STEP = 16;
   var DEBOUNCE = 700;

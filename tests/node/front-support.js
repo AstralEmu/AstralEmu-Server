@@ -152,6 +152,14 @@ function romm(options = {}) {
   const moves = [];
   const window = new Node("#window");
   window.location = { pathname, origin: "http://romm.test" };
+  window.navigator = { maxTouchPoints: 0 };
+  const store = {};
+  window.localStorage = {
+    getItem: (name) => (name in store ? store[name] : null),
+    setItem: (name, value) => {
+      store[name] = String(value);
+    },
+  };
   window.timers = [];
   window.setTimeout = (fn, ms) => {
     window.timers.push({ fn, ms });
