@@ -234,6 +234,10 @@
 
   // The header carries the way out of the picture: fullscreen on the whole
   // page, which is what the frame covers. It comes and goes with the frame.
+  // It joins the row of the header's right-hand cluster: a child of the bar
+  // itself is laid out below the row, outside the bar's hidden strip, and
+  // stays over the top of the frame where it takes the pointer of the edge
+  // that brings the header back (measured on RomM 5.5.2).
   function fullscreenButton(bar) {
     var button = document.createElement("button");
     button.id = "astralemu-fullscreen";
@@ -248,7 +252,12 @@
         document.documentElement.requestFullscreen();
       }
     });
-    bar.appendChild(button);
+    var cluster = bar.querySelector(".r-nav__right");
+    if (cluster) {
+      cluster.insertBefore(button, cluster.firstChild);
+    } else {
+      bar.appendChild(button);
+    }
     return button;
   }
 

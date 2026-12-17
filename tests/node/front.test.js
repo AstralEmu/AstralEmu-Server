@@ -367,6 +367,20 @@ test("the header carries the fullscreen entry while a frame is open", () => {
 
 const buttons = (bar) => bar.querySelectorAll("#astralemu-fullscreen");
 
+test("the fullscreen entry sits in the header's own row, never under it", () => {
+  const user = element("div", { class: "r-menu" });
+  const cluster = element("div", { class: "r-nav__right" }, [user]);
+  const bar = element("header", { class: "r-nav-bar" }, [
+    element("nav", { class: "r-nav" }, [cluster]),
+  ]);
+  romm({ pathname: "/steam", parts: [bar, main()] });
+  const [button] = buttons(bar);
+  assert.equal(button.parentNode, cluster);
+  assert.equal(cluster.children[0], button);
+  assert.equal(cluster.children[1], user);
+  assert.ok(!bar.children.includes(button));
+});
+
 test("the fullscreen entry is never doubled, nor lost", () => {
   const bar = header();
   const page = romm({ pathname: "/steam", parts: [bar, main()] });
