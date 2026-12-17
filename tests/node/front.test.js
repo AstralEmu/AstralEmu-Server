@@ -272,11 +272,11 @@ test("a storage that refuses changes does not break the tab", () => {
   assert.ok(frame(page));
 });
 
-test("the stream tab puts the bridge in relative mouse mode", () => {
+test("the stream tab leaves the bridge's mouse mode alone", () => {
   const page = romm({ parts: [header(), main()], routes: ROM });
   page.window.history.pushState({}, "", "/steam");
-  const seeded = JSON.parse(page.window.localStorage.getItem("mlSettings"));
-  assert.equal(seeded.mouseMode, "relative");
+  assert.ok(frame(page));
+  assert.equal(page.window.localStorage.getItem("mlSettings"), null);
 });
 
 test("the header stays while the pointer is still on it", () => {

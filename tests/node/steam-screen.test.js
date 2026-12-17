@@ -78,9 +78,7 @@ function load(options = {}) {
     },
     navigator:
       touchPoints === null ? undefined : { maxTouchPoints: touchPoints },
-    // Already in relative mode unless a test asks otherwise: the seeding below
-    // then does nothing, and the other tests are about the stream, not about
-    // that first reload.
+    // The page never writes these: tests pass their own stores to prove it.
     localStorage:
       mouseStorage ||
       storage({ mlSettings: JSON.stringify({ mouseMode: "relative" }) }),
@@ -335,14 +333,11 @@ test("without a host and app in the address nothing restarts", () => {
   assert.deepEqual(plain.opened, []);
 });
 
-test("the bridge is put in relative mouse mode, once, with a reload", () => {
+test("the bridge's mouse mode is left alone: no write, no reload", () => {
   const page = load({ mouseStorage: storage({}) });
-  assert.deepEqual(page.opened, ["reload"]);
-  assert.equal(
-    JSON.parse(page.window.localStorage.getItem("mlSettings")).mouseMode,
-    "relative",
-  );
-  assert.equal(page.window.sessionStorage.getItem("astralemu-mouse"), "1");
+  assert.deepEqual(page.opened, []);
+  assert.equal(page.window.localStorage.getItem("mlSettings"), null);
+  assert.equal(page.window.sessionStorage.getItem("astralemu-mouse"), null);
 });
 
 test("a relative mode already saved is left alone", () => {
