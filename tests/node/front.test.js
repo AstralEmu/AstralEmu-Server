@@ -279,6 +279,26 @@ test("the stream tab puts the bridge in relative mouse mode", () => {
   assert.equal(seeded.mouseMode, "relative");
 });
 
+test("the header stays while the pointer is still on it", () => {
+  const bar = header();
+  bar.offsetHeight = 64;
+  const page = romm({ pathname: "/steam", parts: [bar, main()] });
+  const box = frame(page);
+  const inner = box.children[0];
+  const edge = box.children[2];
+  edge.fire("pointerenter");
+  assert.ok(page.html.classList.contains("astralemu-reveal"));
+  inner.fire("pointerenter", { clientY: 12 });
+  assert.ok(page.html.classList.contains("astralemu-reveal"));
+  inner.fire("pointerenter", { clientY: 400 });
+  assert.ok(!page.html.classList.contains("astralemu-reveal"));
+  // A header gone by the time the pointer enters can no longer hold it open.
+  edge.fire("pointerenter");
+  bar.remove();
+  inner.fire("pointerenter", { clientY: 5 });
+  assert.ok(!page.html.classList.contains("astralemu-reveal"));
+});
+
 test("modified clicks and other clicks stay with the browser", () => {
   const link = element("a", { "data-astralemu-nav": "", href: "/steam" });
   const other = element("a", { href: "/search" });
