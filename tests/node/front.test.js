@@ -184,8 +184,9 @@ test("nothing is added without a button to copy, or off a game page", () => {
 test("each tab frames its raw page under RomM's hidden header", () => {
   const link = element("a", { "data-astralemu-nav": "", href: "/access" });
   const content = main();
+  const bar = header();
   const page = romm({
-    parts: [header(), content, link],
+    parts: [bar, content, link],
     state: { current: "/", position: 3 },
   });
   let prevented = 0;
@@ -235,8 +236,12 @@ test("each tab frames its raw page under RomM's hidden header", () => {
 
   page.window.history.pushState({}, "", "/steam/");
   assert.equal(frame(page).children[0].attributes.src, "/steampage/");
+  assert.equal(bar.querySelectorAll("#astralemu-fullscreen").length, 1);
+  page.window.history.pushState({}, "", "/access");
+  assert.equal(bar.querySelectorAll("#astralemu-fullscreen").length, 1);
   page.window.history.pushState({}, "", "/search");
   assert.equal(frame(page), null);
+  assert.equal(bar.querySelectorAll("#astralemu-fullscreen").length, 0);
   assert.equal(content.inert, false);
   assert.ok(!page.html.classList.contains("astralemu-framed"));
   assert.ok(!link.classList.contains("r-segmented-control__btn--active"));

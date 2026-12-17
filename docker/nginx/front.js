@@ -258,15 +258,14 @@
     if (box) {
       box.remove();
     }
+    // One entry, never one per tab: the old button goes before the new one.
     var bar = document.querySelector(".r-nav-bar");
-    if (bar) {
-      var button = document.getElementById("astralemu-fullscreen");
-      if (!due && button) {
-        button.remove();
-      }
-      if (due) {
-        fullscreenButton(bar);
-      }
+    var button = document.getElementById("astralemu-fullscreen");
+    if (button) {
+      button.remove();
+    }
+    if (due && bar) {
+      fullscreenButton(bar);
     }
     if (due) {
       document.body.appendChild(frame(due));

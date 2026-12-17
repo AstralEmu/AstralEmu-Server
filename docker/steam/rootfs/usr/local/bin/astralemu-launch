@@ -20,6 +20,10 @@ fi
 system=${1:?usage: astralemu-launch <system> <rom>}
 rom=${2:?usage: astralemu-launch <system> <rom>}
 name=$(basename -- "$rom")
+# The game path travels in the environment, never in the command text: file
+# names may hold quotes, semicolons or $(...), and the command is run by a
+# shell ($rom itself is untrusted input from RomM's library).
+export ASTRALEMU_ROM=$rom
 
 # The launchers need the shim on the PATH and libjack on the library path.
 # Steam gets them through BASH_ENV, but this dispatcher must not depend on
@@ -58,7 +62,8 @@ expand() {
     out=${out//\{launchers\}/$launchers}
     out=${out//\{apps\}/$apps}
     out=${out//\{cores\}/$cores}
-    out=${out//\{rom\}/$rom}
+    # A shell reference, not the path: the command below runs through sh -c.
+    out=${out//\{rom\}/'"${ASTRALEMU_ROM}"'}
     printf %s "$out"
 }
 
@@ -194,7 +199,8 @@ if [ "${container:-}" = pressure-vessel ] && [ "$where" = host ] && [ -x "$clien
     exec "$client" --host --directory="$HOME" \
         --pass-env=HOME --pass-env=DISPLAY --pass-env=WAYLAND_DISPLAY \
         --pass-env=XDG_RUNTIME_DIR --pass-env=DBUS_SESSION_BUS_ADDRESS \
-        --pass-env=APPIMAGE_EXTRACT_AND_RUN --pass-env-matching=Steam* \
+        --pass-env=APPIMAGE_EXTRACT_AND_RUN --pass-env=ASTRALEMU_ROM \
+        --pass-env-matching=Steam* \
         -- sh -c "${wrapper}exec ${cmd}"
 fi
 exec sh -c "$cmd"
