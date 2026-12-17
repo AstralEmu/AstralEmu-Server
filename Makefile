@@ -15,7 +15,7 @@ gate check:
 install-toolchain:
 	$(TK) gate --install
 
-# Node stages: the browser scripts injected by nginx and the Decky plugin UI.
+# Node stages: the browser scripts injected by nginx.
 # tk gate runs these instead of its built-in node stages.
 gate-format-node:
 	npm run format:check
