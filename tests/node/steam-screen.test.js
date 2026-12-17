@@ -43,6 +43,9 @@ function load(options = {}) {
     sessionStorage: session = null,
     touchPoints = 0,
     display = "ok",
+    frames = null,
+    level: brightness = 200,
+    sampling = "canvas",
   } = options;
   const { document, body, html } = makeDocument();
   const classes = [];
@@ -59,11 +62,42 @@ function load(options = {}) {
   });
   html.requestFullscreen = () => calls.push("document");
   const create = document.createElement;
+  // Without an explicit frame list the sampled picture is a lit one: the
+  // older tests check timing, not brightness.
+  const pending = frames ? [...frames] : [200];
+  // A picture the test can dim and light up at will, whatever the number of
+  // samples a poll takes.
+  const sample = { level: brightness };
+  const level = () => (pending.length > 1 ? pending.shift() : pending[0]);
   document.createElement = (tag) => {
     const node = create(tag);
     node.addEventListener = (_name, handler) => {
       node.click = handler;
     };
+    if (tag === "canvas") {
+      node.getContext = () => {
+        if (sampling === "none") {
+          return null;
+        }
+        return {
+          drawImage: () => {},
+          getImageData: () => {
+            if (sampling === "throws") {
+              throw new Error("tainted");
+            }
+            const data = new Uint8ClampedArray(32 * 18 * 4);
+            const value = frames ? level() : sample.level;
+            for (let at = 0; at < data.length; at += 4) {
+              data[at] = value;
+              data[at + 1] = value;
+              data[at + 2] = value;
+              data[at + 3] = 255;
+            }
+            return { data };
+          },
+        };
+      };
+    }
     return node;
   };
   const opened = [];
@@ -137,6 +171,7 @@ function load(options = {}) {
     calls,
     requested,
     opened,
+    sample,
     errors,
     warnings,
     displays,
@@ -293,6 +328,55 @@ test("a page opened alone has nobody to tell", () => {
   });
   assert.ok(cover(page));
   assert.deepEqual(page.posts, []);
+});
+
+test("the cover stays over a black picture and goes once a frame lights up", () => {
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search: SIZED,
+    manual: true,
+    video: { readyState: 4, currentTime: 1 },
+    // The page samples the first frame as soon as it decides.
+    level: 0,
+  });
+  assert.ok(cover(page), "a black frame is not the picture");
+  page.run();
+  assert.ok(cover(page), "still black: the cover stays");
+  page.run();
+  assert.ok(cover(page), "still black: the cover stays");
+  page.run();
+  assert.ok(cover(page), "still black: the cover stays");
+  page.sample.level = 200;
+  page.run();
+  assert.ok(cover(page), "a lit frame settles before the cover goes");
+  page.run();
+  assert.equal(cover(page), undefined, "a lit frame takes the cover off");
+});
+
+test("a canvas that cannot sample does not hold the cover", () => {
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search: SIZED,
+    manual: true,
+    video: { readyState: 4, currentTime: 1 },
+    frames: [0],
+    sampling: "none",
+  });
+  page.run().forEach((timer) => timer.fn());
+  assert.equal(cover(page), undefined);
+});
+
+test("a frame the page cannot read is trusted rather than hidden", () => {
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search: SIZED,
+    manual: true,
+    video: { readyState: 4, currentTime: 1 },
+    frames: [0],
+    sampling: "throws",
+  });
+  page.run().forEach((timer) => timer.fn());
+  assert.equal(cover(page), undefined);
 });
 
 test("a stream that never starts leaves the bridge's messages visible", () => {

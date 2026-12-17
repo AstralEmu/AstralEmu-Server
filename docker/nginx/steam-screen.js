@@ -12,6 +12,12 @@
   var POLLS = 120;
   var POLL = 250;
   var SETTLE = 600;
+  // The cover also stays while the picture is black: after a session switch the
+  // box rebuilds its compositor and streams black for about 16 s (measured),
+  // and the viewer must not be shown that. A small sample of the frame decides.
+  var SAMPLE_WIDTH = 32;
+  var SAMPLE_HEIGHT = 18;
+  var LIGHT = 24;
 
   // While this script decides, then while the stream connects, a loading cover
   // stands in for the bridge's own pages: its host list, redirects and
@@ -199,9 +205,32 @@
 
   // The cover goes once the picture runs; a stream that never starts leaves the
   // bridge's own messages visible after a while.
+  // True unless the frame is too dark to be a picture. A frame the page cannot
+  // read (a tainted canvas, a refused sample) is trusted rather than hidden.
+  function lit(video) {
+    try {
+      var canvas = document.createElement("canvas");
+      canvas.width = SAMPLE_WIDTH;
+      canvas.height = SAMPLE_HEIGHT;
+      var context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) {
+        return true;
+      }
+      context.drawImage(video, 0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT);
+      var pixels = context.getImageData(0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT).data;
+      var total = 0;
+      for (var at = 0; at < pixels.length; at += 4) {
+        total += pixels[at] + pixels[at + 1] + pixels[at + 2];
+      }
+      return total / (pixels.length / 4) >= LIGHT;
+    } catch {
+      return true;
+    }
+  }
+
   function waitForPicture(left) {
     var video = document.querySelector("video");
-    if (video && video.readyState >= 3 && video.currentTime > 0) {
+    if (video && video.readyState >= 3 && video.currentTime > 0 && lit(video)) {
       window.setTimeout(coverOff, SETTLE);
     } else if (left > 0) {
       window.setTimeout(function () {
