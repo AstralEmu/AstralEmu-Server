@@ -4,12 +4,18 @@
 ARG NGINX_BASE_IMAGE=nginx:alpine
 FROM ${NGINX_BASE_IMAGE}
 
-# The door runs on the host network: its own port and the ports of the services
-# it reaches are the only addresses to configure. The image's entrypoint renders
-# this template with envsubst over the variables the environment defines
-# (ASTRALEMU_HTTP_PORT, ROMM_PORT, MOONLIGHT_BIND_PORT); nginx's own $names are
-# left untouched, because only defined environment names are substituted.
-ENV NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx
+# The door runs on the host network: its own port, the bridge's bind address
+# and the ports of the services it reaches are the only addresses to configure.
+# The image's entrypoint renders this template with envsubst over the variables
+# the environment defines (ASTRALEMU_HTTP_PORT, ROMM_PORT, MOONLIGHT_BIND_HOST,
+# MOONLIGHT_BIND_PORT); nginx's own $names are left untouched, because only
+# defined environment names are substituted. The defaults below are the ones
+# the compose carries, so a template variable is never left unrendered.
+ENV NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx \
+    ASTRALEMU_HTTP_PORT=8081 \
+    ROMM_PORT=8090 \
+    MOONLIGHT_BIND_HOST=127.0.0.1 \
+    MOONLIGHT_BIND_PORT=8095
 COPY nginx.conf /etc/nginx/templates/nginx.conf.template
 COPY 15-resolver.sh /docker-entrypoint.d/15-resolver.sh
 COPY steam-button.js /usr/share/astralemu/steam-button.js

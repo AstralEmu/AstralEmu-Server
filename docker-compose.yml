@@ -279,6 +279,8 @@ services:
       # door's port and the ports of the two host-network upstreams.
       ASTRALEMU_HTTP_PORT: ${ASTRALEMU_HTTP_PORT:-8081}
       ROMM_PORT: ${ROMM_PORT:-8090}
+      # The same bind address the bridge reads: the door is the only client.
+      MOONLIGHT_BIND_HOST: ${MOONLIGHT_BIND_HOST:-127.0.0.1}
       MOONLIGHT_BIND_PORT: ${MOONLIGHT_BIND_PORT:-8095}
       # The RomM session is the only sign-in: the door signs in to the desktop
       # web UI and names the Moonlight user on the visitor's behalf.
