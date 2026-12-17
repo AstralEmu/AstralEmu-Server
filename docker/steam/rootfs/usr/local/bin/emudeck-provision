@@ -13,17 +13,52 @@ marker="${folder}/.provisioned-v${EMUDECK_PROVISION_VERSION:-2}"
 url="${EMUDECK_BACKEND_URL:-https://github.com/dragoonDorise/EmuDeck.git}"
 # ryujinx is the key EmuDeck keeps, but its installer now downloads
 # Ryubing Canary from git.ryujinx.app (backend functions/EmuScripts/emuDeckRyujinx.sh).
-emulators="${EMUDECK_EMULATORS:-ra azahar melonds mgba dolphin duckstation pcsx2 ppsspp ryujinx}"
+emulators="${EMUDECK_EMULATORS:-ra azahar melonds mgba dolphin duckstation pcsx2 ppsspp ryujinx cemu}"
+# Emulators added to the list after a home was first provisioned: running the
+# whole setup again would reset every other emulator's configuration, so each
+# of these init functions runs once, on its own marker. Cemu is native here
+# (an AppImage reading ~/.config/Cemu): measured, without its init there was
+# no settings.xml at all.
+late_inits="${EMUDECK_LATE_INITS-Cemu_init}"
 wait_seconds="${EMUDECK_WAIT_STEAM_SECONDS:-600}"
-
-if [[ -e "${marker}" ]]; then
-    exit 0
-fi
 
 # flatpak --user needs the user session bus, and EmuDeck configures Steam
 # shortcuts, so Steam must have created its tree once.
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR}/bus}"
+
+# Runs each late init function of an already provisioned home once, in the
+# environment EmuDeck's own setup.sh builds before it calls them.
+late_init() {
+    local fn mark
+    for fn in ${late_inits}; do
+        mark="${folder}/.provisioned-${fn}-v1"
+        [[ -e "${mark}" ]] && continue
+        [[ -r "${backend}/functions/all.sh" ]] || return 0
+        if (
+            set +eu
+            emudeckBackend="${backend}"
+            emudeckFolder="${folder}"
+            # shellcheck source=/dev/null
+            source "${backend}/functions/helperFunctions.sh"
+            # shellcheck source=/dev/null
+            source "${backend}/functions/jsonToBashVars.sh"
+            jsonToBashVars "${folder}/settings.json"
+            # shellcheck source=/dev/null
+            source "${backend}/functions/all.sh"
+            "${fn}"
+        ); then
+            touch "${mark}"
+        else
+            echo "emudeck-provision: ${fn} failed, it runs again next time" >&2
+        fi
+    done
+}
+
+if [[ -e "${marker}" ]]; then
+    late_init
+    exit 0
+fi
 for ((i = 0; i < wait_seconds; i++)); do
     [[ -S "${XDG_RUNTIME_DIR}/bus" && -d "${home}/.steam/steam" ]] && break
     sleep 1
@@ -51,3 +86,7 @@ printf '%s\n' "${settings}" >"${folder}/settings.json"
 
 bash "${backend}/setup.sh"
 touch "${marker}"
+# setup.sh already ran every listed emulator's init, the late ones included.
+for fn in ${late_inits}; do
+    touch "${folder}/.provisioned-${fn}-v1"
+done
