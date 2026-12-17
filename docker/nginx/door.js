@@ -13,6 +13,27 @@ function gamingApp() {
     .replace(/</g, "&lt;");
 }
 
+// SHUI marks its session cookie Secure. A browser on plain http drops such a
+// cookie, so the visitor came back without a session and the sign-in looped.
+// Without TLS the flag protects nothing (the cookie already travels in clear),
+// so it is dropped only then; it stays whenever the browser reached the door
+// over https, directly or through a proxy that says so.
+function plain(r) {
+  const seen = String(r.headersIn["X-Forwarded-Proto"] || r.variables.scheme || "");
+  return seen.split(",")[0].trim().toLowerCase() !== "https";
+}
+
+function dropSecureOnPlain(r) {
+  const cookie = r.headersOut["Set-Cookie"];
+  if (!cookie || !plain(r)) {
+    return;
+  }
+  const cookies = Array.isArray(cookie) ? cookie : [cookie];
+  r.headersOut["Set-Cookie"] = cookies.map(function (one) {
+    return String(one).replace(/;\s*secure(?=;|$)/gi, "");
+  });
+}
+
 // The raw pages are framed by RomM's tabs, and by nothing else: whatever the
 // upstream says about framing is replaced by "this origin only".
 function framing(r) {
@@ -28,6 +49,7 @@ function framing(r) {
   directives.push("frame-ancestors 'self'");
   r.headersOut["Content-Security-Policy"] = directives.join("; ");
   r.headersOut["X-Frame-Options"] = "SAMEORIGIN";
+  dropSecureOnPlain(r);
 }
 
 function cookiePairs(headers) {
@@ -74,6 +96,7 @@ async function sso(r) {
     return;
   }
   r.headersOut["Set-Cookie"] = session;
+  dropSecureOnPlain(r);
   r.headersOut["Cache-Control"] = "no-store";
   r.return(302, "/accesspage/");
 }
