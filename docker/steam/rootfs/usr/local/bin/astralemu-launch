@@ -20,6 +20,9 @@ fi
 system=${1:?usage: astralemu-launch <system> <rom>}
 rom=${2:?usage: astralemu-launch <system> <rom>}
 name=$(basename -- "$rom")
+# The game path travels in the environment: it is data, never part of the
+# command text, so no character in a file name can reach the shell.
+export ASTRALEMU_ROM="$rom"
 
 # The launchers need the shim on the PATH and libjack on the library path.
 # Steam gets them through BASH_ENV, but this dispatcher must not depend on
@@ -54,11 +57,16 @@ cores=${HOME}/.var/app/org.libretro.RetroArch/config/retroarch/cores
 rules_dir=${HOME}/.local/share/astralemu
 
 expand() {
-    local out=$1
+    local out=$1 reference
     out=${out//\{launchers\}/$launchers}
     out=${out//\{apps\}/$apps}
     out=${out//\{cores\}/$cores}
-    out=${out//\{rom\}/$rom}
+    # A shell reference, not the path: the command below runs through sh -c.
+    # The rules quote {rom} themselves, so the reference goes in bare and the
+    # quotes that already surround the placeholder protect the value.
+    # shellcheck disable=SC2016  # the reference must reach the shell as written
+    reference='${ASTRALEMU_ROM}'
+    out=${out//\{rom\}/$reference}
     printf %s "$out"
 }
 
@@ -194,7 +202,8 @@ if [ "${container:-}" = pressure-vessel ] && [ "$where" = host ] && [ -x "$clien
     exec "$client" --host --directory="$HOME" \
         --pass-env=HOME --pass-env=DISPLAY --pass-env=WAYLAND_DISPLAY \
         --pass-env=XDG_RUNTIME_DIR --pass-env=DBUS_SESSION_BUS_ADDRESS \
-        --pass-env=APPIMAGE_EXTRACT_AND_RUN --pass-env-matching=Steam* \
+        --pass-env=APPIMAGE_EXTRACT_AND_RUN --pass-env=ASTRALEMU_ROM \
+        --pass-env-matching=Steam* \
         -- sh -c "${wrapper}exec ${cmd}"
 fi
 exec sh -c "$cmd"
