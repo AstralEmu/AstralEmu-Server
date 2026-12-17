@@ -171,6 +171,16 @@
     var angle = degrees(view);
     var across = angle % 180 === 90;
     var set = video.style;
+    // The bridge caps the video at the window size: that cap is lifted while
+    // the picture is turned, and given back when it is not.
+    if (!video.astralemuOwn) {
+      if (!angle) {
+        return;
+      }
+      video.astralemuOwn = { maxWidth: set.maxWidth, maxHeight: set.maxHeight };
+    }
+    set.maxWidth = angle ? "none" : video.astralemuOwn.maxWidth;
+    set.maxHeight = angle ? "none" : video.astralemuOwn.maxHeight;
     set.position = angle ? "fixed" : "";
     set.left = angle ? "50%" : "";
     set.top = angle ? "50%" : "";

@@ -606,6 +606,8 @@ test("the quarter turn lays the video out in its own shape, then turns it", () =
     mouseStorage: viewOf({ turn: 90, lines: 0 }),
   });
   assert.deepEqual(video.style, {
+    maxWidth: "none",
+    maxHeight: "none",
     position: "fixed",
     left: "50%",
     top: "50%",
@@ -631,14 +633,7 @@ test("a half turn keeps the window's own shape", () => {
 test("by default a portrait window turns the picture, a landscape one does not", () => {
   const upright = { readyState: 4, currentTime: 1, style: {} };
   load({ pathname: "/steampage/stream.html", video: upright });
-  assert.deepEqual(upright.style, {
-    position: "",
-    left: "",
-    top: "",
-    width: "",
-    height: "",
-    transform: "",
-  });
+  assert.deepEqual(upright.style, {}, "an upright picture is left alone");
   const sideways = { readyState: 4, currentTime: 1, style: {} };
   load({
     pathname: "/steampage/stream.html",
@@ -647,6 +642,30 @@ test("by default a portrait window turns the picture, a landscape one does not",
     innerHeight: 800,
   });
   assert.equal(sideways.style.transform, "translate(-50%, -50%) rotate(90deg)");
+});
+
+test("the bridge's own size cap is lifted while turned and given back after", () => {
+  const video = {
+    readyState: 4,
+    currentTime: 1,
+    style: { maxWidth: "1001px", maxHeight: "600px" },
+  };
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search: SIZED,
+    video,
+    mouseStorage: viewOf({ turn: 90, lines: 0 }),
+  });
+  assert.equal(video.style.maxWidth, "none");
+  assert.equal(video.style.maxHeight, "none");
+  const button = byId(page, "astralemu-rotate");
+  button.click();
+  button.click();
+  button.click();
+  assert.equal(JSON.parse(page.window.localStorage.getItem(VIEW)).turn, "auto");
+  assert.equal(video.style.maxWidth, "1001px");
+  assert.equal(video.style.maxHeight, "600px");
+  assert.equal(video.style.transform, "");
 });
 
 test("the box renders the turned picture's shape at the chosen lines", async () => {
@@ -690,7 +709,11 @@ test("the rotation button goes to the next value and keeps it", () => {
   button.click();
   assert.equal(button.attributes["aria-label"], "Rotation: 0\u00b0");
   assert.equal(JSON.parse(store.data[VIEW]).turn, 0);
-  assert.equal(video.style.transform, "", "same size: only the picture turns");
+  assert.equal(
+    video.style.transform,
+    undefined,
+    "an upright picture is left alone",
+  );
   assert.deepEqual(page.opened, []);
   button.click();
   assert.equal(button.attributes.title, "Rotation: 90\u00b0");
