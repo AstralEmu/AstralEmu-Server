@@ -256,6 +256,11 @@ services:
       args:
         NGINX_BASE_IMAGE: ${NGINX_BASE_IMAGE:-nginx:alpine}
     restart: unless-stopped
+    # steam-headless runs on the host network, so its name is not on the
+    # stack network: point it at the host (Docker and Podman both resolve
+    # host-gateway), where Sunshine (47990) and SHUI (8483) listen.
+    extra_hosts:
+      - "steam-headless:host-gateway"
     environment:
       # The RomM session is the only sign-in: the door signs in to the desktop
       # web UI and names the Moonlight user on the visitor's behalf.
