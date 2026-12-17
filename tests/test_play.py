@@ -83,7 +83,9 @@ def test_platform_aliases_come_from_the_view_script(play: Any) -> None:
     assert aliases["ngc"] == "gc"
     assert aliases["switch-2"] == "switch2"
     assert aliases["sms"] == "mastersystem"
-    assert len(aliases) == 64
+    assert aliases["atari-xegs"] == "atarixe"
+    assert aliases["neo-geo-x"] == "neogeo"
+    assert len(aliases) == 66
 
 
 @pytest.mark.parametrize(

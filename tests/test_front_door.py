@@ -95,3 +95,36 @@ def test_the_door_reads_romm_on_its_published_port() -> None:
     assert published, "RomM publishes no port"
     assert published.group(1) == default("ROMM_PORT")
     assert ("ROMM_PORT: ${ROMM_PORT:-" + default("ROMM_PORT") + "}") in service("nginx")
+
+
+def test_the_raw_pages_are_folders_under_a_trailing_slash() -> None:
+    # Their assets and API calls are relative URLs: without the slash the
+    # browser resolves them at the site root, next to RomM.
+    for page in ("steampage", "accesspage"):
+        found = re.search(
+            r"location = /" + page + r" \{\s*return 301 /" + page + r"/;\s*\}",
+            CONF,
+        )
+        assert found, page
+
+
+def test_the_raw_pages_may_only_be_framed_by_this_origin() -> None:
+    for page in ("steampage", "accesspage"):
+        block = re.search(
+            r"location /" + page + r"/ \{(.*?)\n        \}", CONF, re.DOTALL
+        )
+        assert block, page
+        assert "js_header_filter door.framing;" in block.group(1), page
+
+
+def test_the_gaming_app_is_named_the_same_on_both_sides() -> None:
+    # sunshine-apps names the Sunshine application from its environment, and
+    # the Steam screen looks the application up by that name: one value, read
+    # by both services.
+    value = (
+        "SUNSHINE_GAMING_APP: ${SUNSHINE_GAMING_APP:-"
+        + default("SUNSHINE_GAMING_APP")
+        + "}"
+    )
+    assert value in service("steam-headless")
+    assert value in service("nginx")
