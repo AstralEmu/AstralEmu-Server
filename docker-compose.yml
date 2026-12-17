@@ -172,6 +172,10 @@ services:
       ENABLE_SUNSHINE: ${ENABLE_SUNSHINE:-true}
       SUNSHINE_USER: ${SUNSHINE_USER:-admin}
       SUNSHINE_PASS: ${SUNSHINE_PASS:?set SUNSHINE_PASS}
+      # The Sunshine application that starts the gaming session. sunshine-apps
+      # names it in Sunshine's app list and the front door's Steam screen looks
+      # for that same name, so both services read this one value.
+      SUNSHINE_GAMING_APP: ${SUNSHINE_GAMING_APP:-Steam Big Picture}
       ENABLE_EVDEV_INPUTS: "true"
       NVIDIA_DRIVER_CAPABILITIES: all
       NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
@@ -217,8 +221,8 @@ services:
       - ${ROMM_LIBRARY_DIR:-./data/library}/bios:/home/steamheadless/Emulation/bios
       - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/.X11-unix:/tmp/.X11-unix
       - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/pulse:/tmp/pulse
-      # Shared with the front door: the game file -> Steam app id map, and the
-      # socket through which RomM's Play button starts games.
+      # Shared with the front door: the socket through which RomM's Play
+      # button starts games (and the game -> Steam app id map).
       - astralemu-shared:/var/lib/astralemu
 
   # The WebRTC Moonlight bridge: Sunshine keeps encoding on the GPU, this
