@@ -43,3 +43,31 @@ def test_command_option_runs_the_command(tmp_path: Path) -> None:
 def test_command_option_as_separate_words(tmp_path: Path) -> None:
     done = run(tmp_path, "run", "--command", "sh", DOLPHIN, "-c", "echo RAN")
     assert done.stdout.strip() == "RAN"
+
+
+def fake_dolphin(home: Path) -> None:
+    apps = home / "Applications"
+    apps.mkdir()
+    app = apps / "dolphin.AppImage"
+    app.write_text(
+        '#!/bin/sh\nprintf "%s|%s\\n" "${XDG_CONFIG_HOME-unset}" "${XDG_DATA_HOME-unset}"\n',
+        encoding="utf-8",
+    )
+    app.chmod(0o755)
+
+
+def test_dolphin_uses_the_directories_emudeck_configured(tmp_path: Path) -> None:
+    fake_dolphin(tmp_path)
+    base = tmp_path / ".var/app" / DOLPHIN
+    (base / "config").mkdir(parents=True)
+    (base / "data").mkdir(parents=True)
+    done = run(tmp_path, "run", DOLPHIN)
+    assert done.stdout.strip() == f"{base}/config|{base}/data"
+
+
+def test_dolphin_keeps_its_defaults_when_emudeck_never_configured_it(
+    tmp_path: Path,
+) -> None:
+    fake_dolphin(tmp_path)
+    done = run(tmp_path, "run", DOLPHIN)
+    assert done.stdout.strip() == "unset|unset"

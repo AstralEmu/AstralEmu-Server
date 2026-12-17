@@ -245,6 +245,19 @@ case "${appid}" in
         ;;
     org.DolphinEmu.dolphin-emu)
         if [ -x "${home}/Applications/dolphin.AppImage" ]; then
+            # Dolphin keeps its user directory in $XDG_CONFIG_HOME/dolphin-emu
+            # and $XDG_DATA_HOME/dolphin-emu (Common/FileUtil.cpp). EmuDeck
+            # configured the Flatpak (ROM folder, fullscreen, saves linked into
+            # the Emulation tree): measured, the native build started from the
+            # empty ~/.config/dolphin-emu instead. Use the EmuDeck directories
+            # when they exist.
+            dolphin_base="${home}/.var/app/org.DolphinEmu.dolphin-emu"
+            if [ -d "${dolphin_base}/config" ]; then
+                export XDG_CONFIG_HOME="${dolphin_base}/config"
+            fi
+            if [ -d "${dolphin_base}/data" ]; then
+                export XDG_DATA_HOME="${dolphin_base}/data"
+            fi
             APPIMAGE_EXTRACT_AND_RUN=1 exec "${home}/Applications/dolphin.AppImage" "$@"
         fi
         ;;
