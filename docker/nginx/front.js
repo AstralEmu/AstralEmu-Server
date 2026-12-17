@@ -221,9 +221,17 @@
     page.setAttribute("allowfullscreen", "");
     var edge = document.createElement("div");
     edge.id = "astralemu-edge";
-    function into() {
-      reveal(false);
+    // The pointer entering the frame focuses it (keyboard and gamepad input
+    // follow the focus). The header only goes away once the pointer is below
+    // it: entering the top band right after the edge means the visitor is
+    // reaching for the header that is still sliding in.
+    function into(event) {
       page.focus();
+      var bar = document.querySelector(".r-nav-bar");
+      var height = (bar && bar.offsetHeight) || 0;
+      if (!event || event.clientY > height) {
+        reveal(false);
+      }
     }
     page.addEventListener("load", into);
     page.addEventListener("pointerenter", into);

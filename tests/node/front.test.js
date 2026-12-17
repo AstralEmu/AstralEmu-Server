@@ -242,6 +242,20 @@ test("each tab frames its raw page under RomM's hidden header", () => {
   assert.ok(!link.classList.contains("r-segmented-control__btn--active"));
 });
 
+test("the header stays while the pointer is still on it", () => {
+  const bar = header();
+  bar.offsetHeight = 64;
+  const page = romm({ pathname: "/steam", parts: [bar, main()] });
+  const box = frame(page);
+  const inner = box.children[0];
+  box.children[1].fire("pointerenter");
+  assert.ok(page.html.classList.contains("astralemu-reveal"));
+  inner.fire("pointerenter", { clientY: 12 });
+  assert.ok(page.html.classList.contains("astralemu-reveal"));
+  inner.fire("pointerenter", { clientY: 400 });
+  assert.ok(!page.html.classList.contains("astralemu-reveal"));
+});
+
 test("modified clicks and other clicks stay with the browser", () => {
   const link = element("a", { "data-astralemu-nav": "", href: "/steam" });
   const other = element("a", { href: "/search" });
