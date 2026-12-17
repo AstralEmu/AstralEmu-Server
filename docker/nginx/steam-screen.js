@@ -18,7 +18,15 @@
   // connection steps are not for the viewer.
   var cover = null;
 
+  // The page that frames this one keeps its own cover over the reloads.
+  function tell(kind) {
+    if (window.parent !== window) {
+      window.parent.postMessage({ astralemu: kind }, window.location.origin);
+    }
+  }
+
   function coverOn() {
+    tell("loading");
     cover = document.createElement("div");
     cover.id = "astralemu-loading";
     cover.setAttribute("role", "status");
@@ -27,6 +35,7 @@
   }
 
   function coverOff() {
+    tell("picture");
     if (cover) {
       cover.remove();
       cover = null;
@@ -171,6 +180,7 @@
           Math.abs(width - Number(field("videoSizeCustom.width"))) >= STEP ||
           Math.abs(height - Number(field("videoSizeCustom.height"))) >= STEP;
         if (mine === pending && field("hostId") && moved) {
+          tell("loading");
           window.location.replace(
             streamUrl(field("hostId"), field("appId"), width, height),
           );

@@ -17,10 +17,14 @@
   var ALLOW =
     "fullscreen; gamepad; microphone; autoplay; clipboard-read; clipboard-write";
   var TABS = {
-    "/steam": { title: "Steam", page: "/steampage/" },
+    "/steam": { title: "Steam", page: "/steampage/", cover: true },
     "/access": { title: "Access", page: "/accesspage/" },
   };
+  // The longest the loading cover may hide the frame: past it, whatever the
+  // bridge shows (its errors included) is given back.
+  var COVER_MAX = 40000;
   var busy = false;
+  var coverTimer = 0;
 
   function current() {
     return window.location.pathname.replace(/\/$/, "");
@@ -125,18 +129,21 @@
   }
 
   // The added button wears the classes and scoping attributes of RomM's own.
-  function playButton(model, romId) {
+  // On a card RomM's own Play is the default size, icon only: so is ours.
+  function playButton(model, romId, onCard) {
     var button = document.createElement("button");
     var size = /r-game-btn--(?:x-small|small|default|large|x-large)\b/.exec(
       model.className,
     );
     button.className = [
       "r-game-btn",
-      size ? size[0] : "r-game-btn--default",
+      onCard || !size ? "r-game-btn--default" : size[0],
       "r-game-btn--emphasized",
       "r-game-btn--action-play",
-      "r-game-btn--labelled",
-    ].join(" ");
+      onCard ? "" : "r-game-btn--labelled",
+    ]
+      .filter(Boolean)
+      .join(" ");
     model.getAttributeNames().forEach(function (name) {
       if (name.startsWith("data-v-")) {
         button.setAttribute(name, "");
@@ -151,7 +158,9 @@
     label.className = "r-game-btn__label";
     label.textContent = "Play";
     button.appendChild(glyph);
-    button.appendChild(label);
+    if (!onCard) {
+      button.appendChild(label);
+    }
     button.addEventListener("click", function (event) {
       // On a card the button sits inside RomM's own link to the game page.
       if (event && event.preventDefault) {
@@ -189,7 +198,7 @@
       } else if (!own && added) {
         added.setAttribute(MARK, romId);
       } else if (!own) {
-        center.appendChild(playButton(model, romId));
+        center.appendChild(playButton(model, romId, true));
       }
     });
   }
@@ -242,6 +251,33 @@
     return button;
   }
 
+  // The loading cover belongs to the page, not to the frame: the frame loads
+  // again whenever the stream restarts, and a cover inside it would flash.
+  // The framed page tells when its picture runs or restarts.
+  function cover(on) {
+    var box = document.getElementById("astralemu-loading");
+    window.clearTimeout(coverTimer);
+    if (!box) {
+      return;
+    }
+    box.hidden = !on;
+    if (on) {
+      coverTimer = window.setTimeout(function () {
+        box.hidden = true;
+      }, COVER_MAX);
+    }
+  }
+
+  window.addEventListener("message", function (event) {
+    var data = event.origin === window.location.origin ? event.data : null;
+    if (
+      data &&
+      (data.astralemu === "loading" || data.astralemu === "picture")
+    ) {
+      cover(data.astralemu === "loading");
+    }
+  });
+
   function reveal(shown) {
     document.documentElement.classList.toggle(REVEAL, shown);
   }
@@ -271,6 +307,13 @@
       });
     });
     box.appendChild(page);
+    if (TABS[path].cover) {
+      var veil = document.createElement("div");
+      veil.id = "astralemu-loading";
+      veil.setAttribute("role", "status");
+      veil.setAttribute("aria-label", "Loading");
+      box.appendChild(veil);
+    }
     box.appendChild(edge);
     return box;
   }
@@ -308,6 +351,7 @@
     }
     if (due) {
       document.body.appendChild(frame(due));
+      cover(Boolean(TABS[due].cover));
       document.title = TABS[due].title;
     } else {
       reveal(false);

@@ -22,6 +22,7 @@ function load(options = {}) {
     bridge,
     manual = false,
     video = null,
+    alone = false,
   } = options;
   const { document, body, html } = makeDocument();
   const classes = [];
@@ -49,9 +50,16 @@ function load(options = {}) {
   const errors = [];
   const timers = [];
   const handlers = {};
+  const posts = [];
   document.querySelector = (selector) => (selector === "video" ? video : null);
   const window = {
-    location: { pathname, search, replace: (url) => opened.push(url) },
+    location: {
+      pathname,
+      search,
+      origin: "http://romm.test",
+      replace: (url) => opened.push(url),
+    },
+    parent: { postMessage: (...args) => posts.push(args) },
     innerWidth: 1001,
     innerHeight: 600,
     devicePixelRatio: 1.5,
@@ -61,6 +69,9 @@ function load(options = {}) {
     },
     app: bridge && { requestFullscreen: () => calls.push("bridge") },
   };
+  if (alone) {
+    window.parent = window;
+  }
   const fetch = (url) => {
     requested.push(url);
     const answer = answers[url];
@@ -93,6 +104,7 @@ function load(options = {}) {
     window,
     handlers,
     timers,
+    posts,
     run,
   };
 }
@@ -221,6 +233,22 @@ test("the cover stays until the picture runs, then goes", () => {
   assert.ok(cover(page));
   page.run();
   assert.equal(cover(page), undefined);
+  // The page around it is told, so that its own cover follows the same course.
+  const origin = "http://romm.test";
+  assert.deepEqual(page.posts, [
+    [{ astralemu: "loading" }, origin],
+    [{ astralemu: "picture" }, origin],
+  ]);
+});
+
+test("a page opened alone has nobody to tell", () => {
+  const page = load({
+    pathname: "/steampage/stream.html",
+    alone: true,
+    manual: true,
+  });
+  assert.ok(cover(page));
+  assert.deepEqual(page.posts, []);
 });
 
 test("a stream that never starts leaves the bridge's messages visible", () => {
@@ -259,6 +287,9 @@ test("a window that changed size starts the stream again at that size", () => {
     ...resized(page, 1400, 700).slice(-1),
   ];
   due.forEach((timer) => timer.fn());
+  assert.deepEqual(page.posts.slice(-1), [
+    [{ astralemu: "loading" }, "http://romm.test"],
+  ]);
   assert.deepEqual(page.opened, [
     "stream.html?hostId=3&appId=8&videoSize=custom" +
       "&videoSizeCustom.width=2100&videoSizeCustom.height=1050",

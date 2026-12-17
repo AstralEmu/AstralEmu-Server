@@ -324,12 +324,49 @@ const card = (id, ...centre) =>
 const centre = (one) => one.querySelector(".r-gc__overlay-center");
 const added = (one) => one.querySelector("[data-astralemu-play]");
 
+test("the Steam tab is covered until its picture runs, the Access tab never", () => {
+  const veil = (page) => page.document.getElementById("astralemu-loading");
+  const steam = romm({ parts: [header(), main()], pathname: "/steam" });
+  const cover = veil(steam);
+  assert.equal(frame(steam).children[1], cover);
+  assert.equal(cover.hidden, false);
+  assert.equal(steam.window.timers[0].ms, 40000);
+  const send = (data, origin = "http://romm.test") =>
+    steam.window.fire("message", { origin, data });
+  send({ astralemu: "picture" });
+  assert.equal(cover.hidden, true);
+  // A restart of the stream covers the frame again, with its own limit.
+  send({ astralemu: "loading" });
+  assert.equal(cover.hidden, false);
+  assert.equal(steam.window.timers.length, 2);
+  assert.equal(steam.window.timers[0].cleared, true);
+  // Messages of another origin, or about something else, change nothing.
+  send({ astralemu: "picture" }, "http://other.test");
+  send({ astralemu: "other" });
+  send(null);
+  assert.equal(cover.hidden, false);
+  // The limit gives the frame back whatever it shows.
+  steam.window.timers[1].fn();
+  assert.equal(cover.hidden, true);
+
+  const access = romm({ parts: [header(), main()], pathname: "/access" });
+  assert.equal(veil(access), null);
+  access.window.fire("message", {
+    origin: "http://romm.test",
+    data: { astralemu: "picture" },
+  });
+  assert.equal(frame(access).children.length, 2);
+});
+
 test("every card gets a Play button on its hover, that plays on the server", async () => {
   const one = card("5");
   const page = romm({ parts: [one], routes: ROM });
   const play = added(one);
   assert.equal(centre(one).children[0], play);
-  assert.match(play.className, /r-game-btn--small r-game-btn--emphasized/);
+  // RomM's own card Play: default size, icon only (the model here is small).
+  assert.match(play.className, /r-game-btn--default r-game-btn--emphasized/);
+  assert.doesNotMatch(play.className, /small|labelled/);
+  assert.equal(play.children.length, 1);
   assert.equal(play.attributes["data-v-9"], "");
   let stopped = 0;
   let prevented = 0;

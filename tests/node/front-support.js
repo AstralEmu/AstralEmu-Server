@@ -151,7 +151,17 @@ function romm(options = {}) {
   });
   const moves = [];
   const window = new Node("#window");
-  window.location = { pathname };
+  window.location = { pathname, origin: "http://romm.test" };
+  window.timers = [];
+  window.setTimeout = (fn, ms) => {
+    window.timers.push({ fn, ms });
+    return window.timers.length;
+  };
+  window.clearTimeout = (id) => {
+    if (window.timers[id - 1]) {
+      window.timers[id - 1].cleared = true;
+    }
+  };
   window.history = {
     state,
     pushState(next, _title, to) {
