@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Run the image's own Gamescope launcher without its forced pointer grab.
+#
+# Why: the launcher starts Gamescope nested in KWin with --force-grab-cursor,
+# which keeps Gamescope's pointer locked at all times. A locked Gamescope only
+# follows relative motion and drops every absolute position
+# (src/Backends/WaylandBackend.cpp, Wayland_Pointer_Motion: it returns while the
+# relative pointer is active). A browser client in the bridge's default "follow"
+# mode sends absolute positions: they reach the virtual mouse on the box, yet
+# the pointer never moves. Without the forced grab Gamescope still locks the
+# pointer itself when a game asks for relative mouse.
+#
+# The launcher is read and filtered at every start, never copied into the
+# image, so an update of it stays in effect. If its layout changed so that the
+# flag cannot be removed cleanly, it runs untouched and says so in the journal.
+set -euo pipefail
+
+launcher="${ASTRALEMU_GAMESCOPE_LAUNCHER:-/usr/local/bin/steam-headless-gamescope}"
+filtered="$(sed -E '/^[[:space:]]+--force-grab-cursor[[:space:]]*\\?$/d' "${launcher}")"
+
+if grep -q -- '--force-grab-cursor' <<<"${filtered}"; then
+    echo "astralemu-gamescope: the forced cursor grab is still in the launcher; running it as is" >&2
+    exec "${launcher}" "$@"
+fi
+if ! bash -n <<<"${filtered}" 2>/dev/null; then
+    echo "astralemu-gamescope: the filtered launcher does not parse; running it as is" >&2
+    exec "${launcher}" "$@"
+fi
+exec bash -c "${filtered}" "${launcher}" "$@"
