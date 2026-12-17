@@ -95,6 +95,10 @@
 #astralemu-loading {
   position: absolute;
   inset: 0;
+  /* Above the frame: while the stream restarts its page is blank, and a blank
+     page is white. The cover has to hide it, so it cannot share the frame's
+     stacking level (measured: elementsFromPoint returned IFRAME first). */
+  z-index: 3;
   display: flex;
   align-items: center;
   justify-content: center;
