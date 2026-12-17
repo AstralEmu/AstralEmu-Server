@@ -18,6 +18,11 @@
   var SAMPLE_WIDTH = 32;
   var SAMPLE_HEIGHT = 18;
   var LIGHT = 24;
+  // The viewer's own choices, kept in this browser: how the picture is turned
+  // and how many lines the box renders (0 = the window's own size).
+  var VIEW_KEY = "astralemu-view";
+  var LINES = [0, 720, 1080, 1440, 2160];
+  var TURNS = ["auto", 0, 90, 180, 270];
 
   // While this script decides, then while the stream connects, a loading cover
   // stands in for the bridge's own pages: its host list, redirects and
@@ -101,10 +106,83 @@
       });
   }
 
-  // Video dimensions are the window's in device pixels, even for the encoder.
-  function even(length) {
-    var pixels = Math.round(length * window.devicePixelRatio);
+  // Video dimensions are even for the encoder.
+  function evenPixels(pixels) {
     return pixels - (pixels % 2);
+  }
+
+  // The window's length in device pixels.
+  function even(length) {
+    return evenPixels(Math.round(length * window.devicePixelRatio));
+  }
+
+  function readView() {
+    var view = { lines: 0, turn: "auto" };
+    try {
+      var stored = JSON.parse(window.localStorage.getItem(VIEW_KEY));
+      if (stored && LINES.indexOf(stored.lines) >= 0) {
+        view.lines = stored.lines;
+      }
+      if (stored && TURNS.indexOf(stored.turn) >= 0) {
+        view.turn = stored.turn;
+      }
+    } catch {
+      // An unreadable choice leaves the defaults.
+    }
+    return view;
+  }
+
+  function writeView(view) {
+    try {
+      window.localStorage.setItem(VIEW_KEY, JSON.stringify(view));
+    } catch {
+      // A browser that refuses storage keeps the choice for this page only.
+    }
+  }
+
+  // Automatic: a portrait window turns the (landscape) picture a quarter turn.
+  function degrees(view) {
+    if (view.turn === "auto") {
+      return window.innerHeight > window.innerWidth ? 90 : 0;
+    }
+    return view.turn;
+  }
+
+  // What the box renders: the window's shape, swapped when the picture is
+  // turned a quarter, at the chosen number of lines.
+  function streamSize(view) {
+    var width = even(window.innerWidth);
+    var height = even(window.innerHeight);
+    if (degrees(view) % 180 === 90) {
+      var across = width;
+      width = height;
+      height = across;
+    }
+    if (view.lines) {
+      width = evenPixels(Math.round((view.lines * width) / height));
+      height = view.lines;
+    }
+    return { width: width, height: height };
+  }
+
+  // The element is laid out in the picture's own shape, then turned, so the
+  // turned picture fills the window.
+  function turn(video, view) {
+    var angle = degrees(view);
+    var across = angle % 180 === 90;
+    var set = video.style;
+    set.position = angle ? "fixed" : "";
+    set.left = angle ? "50%" : "";
+    set.top = angle ? "50%" : "";
+    set.width = angle
+      ? (across ? window.innerHeight : window.innerWidth) + "px"
+      : "";
+    set.height = angle
+      ? (across ? window.innerWidth : window.innerHeight) + "px"
+      : "";
+    set.transform = angle
+      ? "translate(-50%, -50%) rotate(" + angle + "deg)"
+      : "";
   }
 
   function streamUrl(hostId, appId, width, height) {
@@ -170,12 +248,8 @@
         return item.title === app;
       });
       if (found) {
-        return open(
-          ids[0],
-          found.app_id,
-          even(window.innerWidth),
-          even(window.innerHeight),
-        );
+        var size = streamSize(readView());
+        return open(ids[0], found.app_id, size.width, size.height);
       }
       return enter(ids.slice(1));
     });
@@ -231,6 +305,7 @@
   function waitForPicture(left) {
     var video = document.querySelector("video");
     if (video && video.readyState >= 3 && video.currentTime > 0 && lit(video)) {
+      turn(video, readView());
       window.setTimeout(coverOff, SETTLE);
     } else if (left > 0) {
       window.setTimeout(function () {
@@ -249,22 +324,51 @@
       var found = new RegExp("[?&]" + name + "=([^&]*)").exec(search);
       return found ? found[1] : "";
     }
+    // Starts the stream again when the wanted size is not the running one.
+    function resize() {
+      var size = streamSize(readView());
+      var moved =
+        Math.abs(size.width - Number(field("videoSizeCustom.width"))) >= STEP ||
+        Math.abs(size.height - Number(field("videoSizeCustom.height"))) >= STEP;
+      if (field("hostId") && moved) {
+        tell("loading");
+        open(field("hostId"), field("appId"), size.width, size.height);
+      }
+      return moved;
+    }
     var pending = 0;
     window.addEventListener("resize", function () {
       pending += 1;
       var mine = pending;
       window.setTimeout(function () {
-        var width = even(window.innerWidth);
-        var height = even(window.innerHeight);
-        var moved =
-          Math.abs(width - Number(field("videoSizeCustom.width"))) >= STEP ||
-          Math.abs(height - Number(field("videoSizeCustom.height"))) >= STEP;
-        if (mine === pending && field("hostId") && moved) {
-          tell("loading");
-          open(field("hostId"), field("appId"), width, height);
+        if (mine === pending) {
+          resize();
         }
       }, DEBOUNCE);
     });
+    return resize;
+  }
+
+  // One button per choice: each press goes to the next value and is kept.
+  function chooser(id, label, symbol, values, key, describe, change) {
+    var button = document.createElement("button");
+    button.id = id;
+    button.setAttribute("type", "button");
+    button.textContent = symbol;
+    function show() {
+      var text = label + ": " + describe(readView()[key]);
+      button.setAttribute("aria-label", text);
+      button.setAttribute("title", text);
+    }
+    button.addEventListener("click", function () {
+      var view = readView();
+      view[key] = values[(values.indexOf(view[key]) + 1) % values.length];
+      writeView(view);
+      show();
+      change(view);
+    });
+    show();
+    document.body.appendChild(button);
   }
 
   function fullscreen() {
@@ -289,7 +393,35 @@
     button.textContent = "\u26f6";
     button.addEventListener("click", fullscreen);
     document.body.appendChild(button);
-    follow();
+    var resize = follow();
+    function apply(view) {
+      var video = document.querySelector("video");
+      if (!resize() && video) {
+        turn(video, view);
+      }
+    }
+    chooser(
+      "astralemu-rotate",
+      "Rotation",
+      "\u21bb",
+      TURNS,
+      "turn",
+      function (value) {
+        return value === "auto" ? value : value + "\u00b0";
+      },
+      apply,
+    );
+    chooser(
+      "astralemu-lines",
+      "Resolution",
+      "\u25a4",
+      LINES,
+      "lines",
+      function (value) {
+        return value ? value + "p" : "window";
+      },
+      apply,
+    );
     waitForPicture(POLLS);
   }
 

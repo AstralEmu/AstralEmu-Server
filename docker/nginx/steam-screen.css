@@ -37,7 +37,9 @@ html.astralemu-pending body > :not(#astralemu-fullscreen) {
   display: none !important;
 }
 
-#astralemu-fullscreen {
+#astralemu-fullscreen,
+#astralemu-rotate,
+#astralemu-lines {
   position: fixed;
   right: 0;
   bottom: 0;
@@ -52,7 +54,19 @@ html.astralemu-pending body > :not(#astralemu-fullscreen) {
   opacity: 0;
 }
 
+#astralemu-rotate {
+  right: 4rem;
+}
+
+#astralemu-lines {
+  right: 8rem;
+}
+
 #astralemu-fullscreen:hover,
-#astralemu-fullscreen:focus-visible {
+#astralemu-fullscreen:focus-visible,
+#astralemu-rotate:hover,
+#astralemu-rotate:focus-visible,
+#astralemu-lines:hover,
+#astralemu-lines:focus-visible {
   opacity: 1;
 }

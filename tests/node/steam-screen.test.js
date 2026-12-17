@@ -46,8 +46,13 @@ function load(options = {}) {
     frames = null,
     level: brightness = 200,
     sampling = "canvas",
+    innerWidth = 1001,
+    innerHeight = 600,
   } = options;
   const { document, body, html } = makeDocument();
+  if (video && !video.style) {
+    video.style = {};
+  }
   const classes = [];
   html.classList = {
     add: (name) => classes.push(name),
@@ -122,8 +127,8 @@ function load(options = {}) {
     localStorage: mouseStorage || storage(),
     sessionStorage: session || storage(),
     parent: { postMessage: (...args) => posts.push(args) },
-    innerWidth: 1001,
-    innerHeight: 600,
+    innerWidth,
+    innerHeight,
     devicePixelRatio: 1.5,
     setTimeout: (fn, ms) => (manual ? timers.push({ fn, ms }) : fn()),
     addEventListener: (name, handler) => {
@@ -587,4 +592,164 @@ test("the button uses the bridge's own fullscreen when there is one", () => {
   const page = load({ pathname: "/steampage/stream.html", bridge: true });
   page.body.children[0].click();
   assert.deepEqual(page.calls, ["bridge"]);
+});
+
+const VIEW = "astralemu-view";
+const viewOf = (choice) => storage({ [VIEW]: JSON.stringify(choice) });
+const byId = (page, id) => page.body.children.find((node) => node.id === id);
+
+test("the quarter turn lays the video out in its own shape, then turns it", () => {
+  const video = { readyState: 4, currentTime: 1, style: {} };
+  const page = load({
+    pathname: "/steampage/stream.html",
+    video,
+    mouseStorage: viewOf({ turn: 90, lines: 0 }),
+  });
+  assert.deepEqual(video.style, {
+    position: "fixed",
+    left: "50%",
+    top: "50%",
+    width: "600px",
+    height: "1001px",
+    transform: "translate(-50%, -50%) rotate(90deg)",
+  });
+  assert.equal(page.document !== null, true);
+});
+
+test("a half turn keeps the window's own shape", () => {
+  const video = { readyState: 4, currentTime: 1, style: {} };
+  load({
+    pathname: "/steampage/stream.html",
+    video,
+    mouseStorage: viewOf({ turn: 180, lines: 0 }),
+  });
+  assert.equal(video.style.width, "1001px");
+  assert.equal(video.style.height, "600px");
+  assert.equal(video.style.transform, "translate(-50%, -50%) rotate(180deg)");
+});
+
+test("by default a portrait window turns the picture, a landscape one does not", () => {
+  const upright = { readyState: 4, currentTime: 1, style: {} };
+  load({ pathname: "/steampage/stream.html", video: upright });
+  assert.deepEqual(upright.style, {
+    position: "",
+    left: "",
+    top: "",
+    width: "",
+    height: "",
+    transform: "",
+  });
+  const sideways = { readyState: 4, currentTime: 1, style: {} };
+  load({
+    pathname: "/steampage/stream.html",
+    video: sideways,
+    innerWidth: 400,
+    innerHeight: 800,
+  });
+  assert.equal(sideways.style.transform, "translate(-50%, -50%) rotate(90deg)");
+});
+
+test("the box renders the turned picture's shape at the chosen lines", async () => {
+  const page = load({
+    answers: {
+      "api/hosts": hosts({ host_id: 3, paired: "Paired" }),
+      "api/apps?host_id=3": apps("Steam Big Picture"),
+    },
+    mouseStorage: viewOf({ turn: 90, lines: 0 }),
+  });
+  await flush();
+  assert.deepEqual(
+    page.displays.map((call) => call.body),
+    [{ width: 900, height: 1502 }],
+  );
+  const lined = load({
+    answers: {
+      "api/hosts": hosts({ host_id: 3, paired: "Paired" }),
+      "api/apps?host_id=3": apps("Steam Big Picture"),
+    },
+    mouseStorage: viewOf({ turn: 0, lines: 720 }),
+  });
+  await flush();
+  assert.deepEqual(
+    lined.displays.map((call) => call.body),
+    [{ width: 1202, height: 720 }],
+  );
+});
+
+test("the rotation button goes to the next value and keeps it", () => {
+  const video = { readyState: 4, currentTime: 1, style: {} };
+  const store = storage();
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search: SIZED,
+    video,
+    mouseStorage: store,
+  });
+  const button = byId(page, "astralemu-rotate");
+  assert.equal(button.attributes.title, "Rotation: auto");
+  button.click();
+  assert.equal(button.attributes["aria-label"], "Rotation: 0\u00b0");
+  assert.equal(JSON.parse(store.data[VIEW]).turn, 0);
+  assert.equal(video.style.transform, "", "same size: only the picture turns");
+  assert.deepEqual(page.opened, []);
+  button.click();
+  assert.equal(button.attributes.title, "Rotation: 90\u00b0");
+  assert.equal(page.displays.length, 1, "a quarter turn swaps the box's shape");
+  assert.deepEqual(page.displays[0].body, { width: 900, height: 1502 });
+});
+
+test("the resolution button restarts the stream at the new lines", async () => {
+  const store = storage();
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search: SIZED,
+    mouseStorage: store,
+  });
+  const button = byId(page, "astralemu-lines");
+  assert.equal(button.attributes.title, "Resolution: window");
+  button.click();
+  await flush();
+  assert.equal(button.attributes.title, "Resolution: 720p");
+  assert.equal(JSON.parse(store.data[VIEW]).lines, 720);
+  assert.deepEqual(page.displays[0].body, { width: 1202, height: 720 });
+  assert.match(page.opened[0], /videoSizeCustom.height=720$/);
+});
+
+test("a choice the browser cannot read or keep leaves the defaults", () => {
+  const broken = {
+    getItem: () => {
+      throw new Error("denied");
+    },
+    setItem: () => {
+      throw new Error("denied");
+    },
+    removeItem: () => {},
+  };
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search: SIZED,
+    mouseStorage: broken,
+  });
+  byId(page, "astralemu-rotate").click();
+  assert.equal(page.errors.length, 0);
+  const text = load({
+    pathname: "/steampage/stream.html",
+    mouseStorage: storage({ [VIEW]: "not json" }),
+  });
+  assert.equal(
+    byId(text, "astralemu-rotate").attributes.title,
+    "Rotation: auto",
+  );
+  const odd = load({
+    pathname: "/steampage/stream.html",
+    mouseStorage: viewOf({ turn: "sideways", lines: 5 }),
+  });
+  assert.equal(
+    byId(odd, "astralemu-lines").attributes.title,
+    "Resolution: window",
+  );
+  assert.equal(
+    byId(odd, "astralemu-rotate").attributes.title,
+    "Rotation: auto",
+  );
 });
