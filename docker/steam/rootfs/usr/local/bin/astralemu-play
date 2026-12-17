@@ -225,9 +225,13 @@ def open_steam(appid):
     if os.path.exists(os.path.join(RUNTIME, "gamescope-ready")):
         session = os.path.join(RUNTIME, "gamescope-environment")
     url = "steam://rungameid/%d" % ((appid << 32) | 0x02000000)
-    subprocess.Popen(
+    hand_off = subprocess.Popen(
         ["bash", "-c", 'set -a; [ -r "$1" ] && . "$1"; exec steam "$2"', "steam", session, url],
         stdin=subprocess.DEVNULL, start_new_session=True)
+    # `steam <url>` hands the URL to the running client and exits. Collect it: an
+    # uncollected child stays a zombie still named "steam", and the Steam supervisor
+    # (pgrep -x steam) then refuses to start the client at every restart.
+    threading.Thread(target=hand_off.wait, daemon=True).start()
 
 
 def play(platform, name):

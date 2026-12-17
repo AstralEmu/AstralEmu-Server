@@ -329,6 +329,22 @@ def test_steam_is_asked_with_the_session_environment(
     assert seen.read_text() == f"{expected} steam://rungameid/4328521728\n"
 
 
+def test_the_steam_hand_off_is_collected(
+    play: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # An uncollected `steam <url>` stays a zombie named "steam": the Steam supervisor
+    # (pgrep -x steam) then never starts the client again.
+    collected = threading.Event()
+
+    class HandOff:
+        def wait(self) -> None:
+            collected.set()
+
+    monkeypatch.setattr(play.subprocess, "Popen", lambda *a, **k: HandOff())
+    play.open_steam(1)
+    assert collected.wait(timeout=10)
+
+
 def test_play_runs_the_steps_in_order(
     play: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
