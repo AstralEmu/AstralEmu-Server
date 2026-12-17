@@ -78,11 +78,12 @@ def refusal(module: Any, function: Any, *args: Any) -> tuple[int, str]:
 
 
 def test_platform_aliases_come_from_the_view_script(play: Any) -> None:
-    assert play.platform_aliases() == {
-        "3ds": "n3ds",
-        "ngc": "gc",
-        "switch-2": "switch2",
-    }
+    aliases = play.platform_aliases()
+    assert aliases["3ds"] == "n3ds"
+    assert aliases["ngc"] == "gc"
+    assert aliases["switch-2"] == "switch2"
+    assert aliases["sms"] == "mastersystem"
+    assert len(aliases) == 64
 
 
 @pytest.mark.parametrize(

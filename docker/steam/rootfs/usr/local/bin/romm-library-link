@@ -87,11 +87,79 @@ remount_view() {
 }
 
 # RomM platform slug -> EmuDeck system directory (only where they differ).
+# Every key is a slug RomM supports (its /api/platforms/supported list) and every
+# value an EmuDeck system folder; a slug with no EmuDeck folder (no emulator) is
+# absent on purpose and keeps its own name. astralemu-play reads this block too.
 declare -A alias=(
-    [3ds]=n3ds
+    [amiga-cd32]=amigacd32
+    [acpc]=amstradcpc
+    [appleii]=apple2
+    [apple-iigs]=apple2gs
+    [arcadia-2001]=arcadia
+    [astrocade]=astrocde
+    [atari8bit]=atari800
+    [jaguar]=atarijaguar
+    [atari-jaguar-cd]=atarijaguarcd
+    [lynx]=atarilynx
+    [atari-st]=atarist
+    [c-plus-4]=c16
+    [philips-cd-i]=cdimono1
+    [commodore-cdtv]=cdtv
+    [fairchild-channel-f]=channelf
+    [trs-80-color-computer]=coco
+    [creativision]=crvision
+    [dragon-32-slash-64]=dragon32
+    [dc]=dreamcast
+    [rpg-maker]=easyrpg
+    [fm-towns]=fmtowns
+    [g-and-w]=gameandwatch
+    [game-dot-com]=gamecom
     [ngc]=gc
+    [amstrad-gx4000]=gx4000
+    [mac]=macintosh
+    [sms]=mastersystem
+    [mega-duck-slash-cougar-boy]=megaduck
+    [msx2plus]=msx2
+    [msx-turbo]=msxturbor
+    [3ds]=n3ds
+    [new-nintendo-3ds]=n3ds
+    [64dd]=n64dd
+    [nintendo-dsi]=nds
+    [neogeoaes]=neogeo
+    [neogeomvs]=neogeo
+    [neo-geo-cd]=neogeocd
+    [neo-geo-pocket]=ngp
+    [neo-geo-pocket-color]=ngpc
+    [odyssey-2]=odyssey2
+    [atmos]=oric
+    [palm-os]=palm
+    [pc-8800-series]=pc88
+    [pc-9800-series]=pc98
+    [turbografx-cd]=pcenginecd
+    [pc-fx]=pcfx
+    [pico]=pico8
+    [pokemon-mini]=pokemini
+    [sam-coupe]=samcoupe
+    [sega32]=sega32x
+    [sfam]=sfc
+    [sg1000]=sg-1000
+    [sufami-turbo]=sufami
     [switch-2]=switch2
+    [ti-99]=ti99
+    [ti-994a]=ti99
+    [tic-80]=tic80
+    [vic-20]=vic20
+    [videopac-g7400]=videopac
+    [wasm-4]=wasm4
+    [wonderswan-color]=wonderswancolor
+    [sharp-x68000]=x68000
+    [z-machine]=zmachine
+    [zxs]=zxspectrum
 )
+# Two slugs can name the same EmuDeck folder (3ds and new-nintendo-3ds are both
+# n3ds): one overlay serves one folder, so the first slug in sorted order wins
+# and the others are reported instead of mounting over it.
+declare -A claimed=()
 
 skip=" win steam linux "
 for path in "${romm_roms}"/*; do
@@ -99,6 +167,11 @@ for path in "${romm_roms}"/*; do
     slug="$(basename "${path}")"
     [[ "${skip}" == *" ${slug} "* ]] && continue
     target="${alias[${slug}]:-${slug}}"
+    if [[ -n "${claimed[${target}]:-}" ]]; then
+        echo "${slug}: EmuDeck folder ${target} is already served by ${claimed[${target}]}: skipped" >&2
+        continue
+    fi
+    claimed["${target}"]="${slug}"
     dir="${emudeck_roms}/${target}"
     upper="${overlay_root}/${target}"
     # Retro Library skips symbolic links and writes EmuDeck's metadata.txt and
