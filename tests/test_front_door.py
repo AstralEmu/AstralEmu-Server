@@ -1,0 +1,97 @@
+"""The front door's addresses, checked against the services they name.
+
+Measured on the live box on 2026-12-17: the door answered 502 on /steampage/
+because its upstream named the bridge on port 8080 while the bridge listened
+on 8095, and the bridge was bound on every interface although it trusts the
+visitor name the door writes in X-Forwarded-User. Both are agreements between
+files, so they are checked here instead of being found again in production.
+"""
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CONF = (ROOT / "docker/nginx/nginx.conf").read_text(encoding="utf-8")
+COMPOSE = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+
+
+def default(variable: str, text: str = COMPOSE) -> str:
+    """The default compose gives a variable: ${NAME:-value}."""
+    found = re.search(r"\$\{" + re.escape(variable) + r":-([^}]*)\}", text)
+    assert found, "compose gives no default to " + variable
+    return found.group(1)
+
+
+def service(name: str) -> str:
+    """One service block of the compose file, up to the next service."""
+    start = COMPOSE.index("\n  " + name + ":\n") + 1
+    rest = COMPOSE[start:]
+    following = re.search(r"\n  [a-z][a-z0-9-]*:\n", rest[1:])
+    return rest if following is None else rest[: following.start() + 1]
+
+
+def upstreams(text: str) -> list[str]:
+    """Every address handed to proxy_pass, directly or through a variable."""
+    return re.findall(r"(?:proxy_pass|set \$\w+_up) +(\S+);", text)
+
+
+def host(address: str) -> str:
+    return re.sub(r"^https?://", "", address).split(":")[0].rstrip("/")
+
+
+def test_every_upstream_is_a_literal_of_this_host() -> None:
+    addresses = upstreams(CONF)
+    assert addresses, "the door names no upstream"
+    for address in addresses:
+        if address.startswith("http://unix:"):
+            continue
+        if address.startswith("$"):
+            continue
+        assert host(address) == "127.0.0.1", address
+
+
+def test_the_door_shares_the_network_of_the_loopback_upstreams() -> None:
+    door = service("nginx")
+    assert "network_mode: host" in door
+    assert "\n    ports:" not in door, "host networking publishes the port by itself"
+    assert "extra_hosts" not in door, "a literal address needs no host entry"
+
+
+def test_the_door_reaches_the_bridge_on_the_port_the_bridge_binds() -> None:
+    assert "http://127.0.0.1:${MOONLIGHT_BIND_PORT}" in CONF
+    bridge = service("moonlight")
+    bind = re.search(r'BIND_ADDRESS: "([^"]+)"', bridge)
+    assert bind, "the bridge binds no address"
+    assert bind.group(1) == (
+        "${MOONLIGHT_BIND_HOST:-" + default("MOONLIGHT_BIND_HOST") + "}:"
+        "${MOONLIGHT_BIND_PORT:-" + default("MOONLIGHT_BIND_PORT") + "}"
+    )
+    assert (
+        "MOONLIGHT_BIND_PORT: ${MOONLIGHT_BIND_PORT:-"
+        + default("MOONLIGHT_BIND_PORT")
+        + "}"
+    ) in service("nginx")
+
+
+def test_the_bridge_is_not_published_on_the_lan() -> None:
+    assert default("MOONLIGHT_BIND_HOST") == "127.0.0.1"
+    assert "network_mode: host" in service("moonlight")
+
+
+def test_the_door_listens_on_the_port_compose_hands_it() -> None:
+    assert "listen ${ASTRALEMU_HTTP_PORT};" in CONF
+    assert (
+        "ASTRALEMU_HTTP_PORT: ${ASTRALEMU_HTTP_PORT:-"
+        + default("ASTRALEMU_HTTP_PORT")
+        + "}"
+    ) in service("nginx")
+    # A host-network service publishes nothing: the port is its own listen.
+    assert re.search(r"\n    ports:", service("nginx")) is None
+
+
+def test_the_door_reads_romm_on_its_published_port() -> None:
+    assert "http://127.0.0.1:${ROMM_PORT}" in CONF
+    published = re.search(r'"?\$\{ROMM_PORT:-([^}]*)\}', service("romm"))
+    assert published, "RomM publishes no port"
+    assert published.group(1) == default("ROMM_PORT")
+    assert ("ROMM_PORT: ${ROMM_PORT:-" + default("ROMM_PORT") + "}") in service("nginx")

@@ -4,7 +4,13 @@
 ARG NGINX_BASE_IMAGE=nginx:alpine
 FROM ${NGINX_BASE_IMAGE}
 
-COPY nginx.conf /etc/nginx/nginx.conf
+# The door runs on the host network: its own port and the ports of the services
+# it reaches are the only addresses to configure. The image's entrypoint renders
+# this template with envsubst over the variables the environment defines
+# (ASTRALEMU_HTTP_PORT, ROMM_PORT, MOONLIGHT_BIND_PORT); nginx's own $names are
+# left untouched, because only defined environment names are substituted.
+ENV NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx
+COPY nginx.conf /etc/nginx/templates/nginx.conf.template
 COPY 15-resolver.sh /docker-entrypoint.d/15-resolver.sh
 COPY steam-button.js /usr/share/astralemu/steam-button.js
 COPY astraloid.css /usr/share/astralemu/astraloid.css

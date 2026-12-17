@@ -235,9 +235,11 @@ services:
     # to keep in step.
     network_mode: host
     environment:
-      # The front door reaches it through the host gateway, as it does
-      # steam-headless. 8080 is Steam's own debugging port on the host network.
-      BIND_ADDRESS: ${MOONLIGHT_BIND_ADDRESS:-0.0.0.0:8095}
+      # Loopback by default: the bridge trusts the visitor name the door writes
+      # in X-Forwarded-User, so nothing but the door may reach it. The door runs
+      # on the same network and does. 8080 is Steam's own debugging port on the
+      # host network.
+      BIND_ADDRESS: "${MOONLIGHT_BIND_HOST:-127.0.0.1}:${MOONLIGHT_BIND_PORT:-8095}"
       # Served under the same path by the front door. No trailing slash: with
       # one this build answers the page but serves no asset (/steampage/index.js
       # 404), which leaves a blank screen.
@@ -262,14 +264,18 @@ services:
       args:
         NGINX_BASE_IMAGE: ${NGINX_BASE_IMAGE:-nginx:alpine}
     restart: unless-stopped
-    # steam-headless and moonlight run on the host network, so their names
-    # are not on the stack network: point them at the host (Docker and Podman
-    # both resolve host-gateway), where Sunshine (47990), SHUI (8483) and the
-    # bridge (8095) listen.
-    extra_hosts:
-      - "steam-headless:host-gateway"
-      - "moonlight:host-gateway"
+    # Host networking, for one reason: the bridge listens on the loopback only
+    # (it trusts the visitor name the door sets), and a container on a bridge
+    # network cannot reach the host's loopback. RomM, the streaming box and the
+    # bridge are then plain addresses on 127.0.0.1, and the door's own port is
+    # published directly instead of being mapped.
+    network_mode: host
     environment:
+      # Read by the image's template at start (docker/nginx/Dockerfile): the
+      # door's port and the ports of the two host-network upstreams.
+      ASTRALEMU_HTTP_PORT: ${ASTRALEMU_HTTP_PORT:-8081}
+      ROMM_PORT: ${ROMM_PORT:-8090}
+      MOONLIGHT_BIND_PORT: ${MOONLIGHT_BIND_PORT:-8095}
       # The RomM session is the only sign-in: the door signs in to the desktop
       # web UI and names the Moonlight user on the visitor's behalf.
       SHUI_USERNAME: ${SHUI_USERNAME:-steamheadless}
@@ -286,8 +292,6 @@ services:
       # folder the image uses for its own files, never over it: a volume on
       # /usr/share/astralemu would hide the CSS/JS the image ships.
       - astralemu-shared:/usr/share/astralemu/map:ro
-    ports:
-      - "${ASTRALEMU_HTTP_PORT:-8081}:8081"
 volumes:
   romm-db-data:
   romm-resources:
