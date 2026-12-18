@@ -19,6 +19,29 @@
   var SAMPLE_HEIGHT = 18;
   var LIGHT = 24;
 
+  // The game this page was opened for (the door's Play flow adds it), and the
+  // descriptor of every platform: its native shape, copied from the RomM
+  // player's own core descriptors. A page without a platform (plain /steam,
+  // Steam Big Picture) keeps the window's shape and is never turned.
+  var platform = (function () {
+    var found = /[?&]platform=([^&]*)/.exec(window.location.search || "");
+    return found ? decodeURIComponent(found[1]) : "";
+  })();
+  var shapes = null;
+  function shape() {
+    return shapes && platform ? shapes[platform] || null : null;
+  }
+  // A portrait window shows a horizontal game turned a quarter turn, exactly
+  // as the RomM player does; every other case keeps the picture upright.
+  function degrees() {
+    var found = shape();
+    if (!found || !found.native) {
+      return 0;
+    }
+    var portrait = window.innerHeight > window.innerWidth;
+    return portrait && found.native[0] > found.native[1] ? 90 : 0;
+  }
+
   // While this script decides, then while the stream connects, a loading cover
   // stands in for the bridge's own pages: its host list, redirects and
   // connection steps are not for the viewer.
@@ -107,6 +130,31 @@
     return pixels - (pixels % 2);
   }
 
+  // The shape the box renders: the window's, or, for a turned picture, the
+  // game's own shape as large as the rotated window can hold it.
+  // A length already in device pixels, made even.
+  function flat(length) {
+    var pixels = Math.round(length);
+    return pixels - (pixels % 2);
+  }
+
+  function streamSize() {
+    var width = even(window.innerWidth);
+    var height = even(window.innerHeight);
+    var found = shape();
+    if (degrees() && found && found.native[0]) {
+      var ratio = found.native[1] / found.native[0];
+      var across = height;
+      var down = flat(across * ratio);
+      if (down > width) {
+        down = width;
+        across = flat(down / ratio);
+      }
+      return { width: across, height: down };
+    }
+    return { width: width, height: height };
+  }
+
   function streamUrl(hostId, appId, width, height) {
     return (
       "stream.html?hostId=" +
@@ -170,12 +218,8 @@
         return item.title === app;
       });
       if (found) {
-        return open(
-          ids[0],
-          found.app_id,
-          even(window.innerWidth),
-          even(window.innerHeight),
-        );
+        var size = streamSize();
+        return open(ids[0], found.app_id, size.width, size.height);
       }
       return enter(ids.slice(1));
     });
@@ -228,9 +272,78 @@
     }
   }
 
+  // The element is laid out in the game's own shape, then turned, so the turned
+  // picture fills the window; the bridge caps a video at the window's size, so
+  // that cap is lifted. A window that changes shape starts the stream again at
+  // the new shape (follow below), so a turn never has to be undone in place.
+  function turn(video) {
+    var angle = degrees();
+    if (!angle) {
+      return;
+    }
+    var set = video.style;
+    // The size in CSS pixels: the game's shape as large as the turned window
+    // can hold it.
+    var found = shape();
+    var ratio = found.native[1] / found.native[0];
+    var across = window.innerHeight;
+    var down = Math.round(across * ratio);
+    if (down > window.innerWidth) {
+      down = window.innerWidth;
+      across = Math.round(down / ratio);
+    }
+    set.maxWidth = "none";
+    set.maxHeight = "none";
+    set.position = "fixed";
+    set.left = "50%";
+    set.top = "50%";
+    set.width = across + "px";
+    set.height = down + "px";
+    set.transform = "translate(-50%, -50%) rotate(" + angle + "deg)";
+  }
+
+  // The bridge maps a pointer position onto the picture from the video's
+  // bounding box as if the picture were upright (its own
+  // calcNormalizedPosition). On a turned picture the event's coordinates are
+  // replaced before the bridge reads them, with the same transform the RomM
+  // player applies to touch coordinates.
+  // Only the quarter turn exists today: a portrait window showing a horizontal
+  // game. The RomM player's other angles belong to its per-user setting, which
+  // this page does not offer yet.
+  function upright(x, y) {
+    return [y, 1 - x];
+  }
+
+  function pointer(event) {
+    var angle = degrees();
+    if (!angle) {
+      return;
+    }
+    var video = document.querySelector("video");
+    var box = video && video.getBoundingClientRect();
+    if (!box || !box.width || !box.height) {
+      return;
+    }
+    var at = upright(
+      (event.clientX - box.left) / box.width,
+      (event.clientY - box.top) / box.height,
+    );
+    var place = {
+      clientX: box.left + at[0] * box.width,
+      clientY: box.top + at[1] * box.height,
+    };
+    ["clientX", "clientY"].forEach(function (name) {
+      Object.defineProperty(event, name, {
+        value: place[name],
+        configurable: true,
+      });
+    });
+  }
+
   function waitForPicture(left) {
     var video = document.querySelector("video");
     if (video && video.readyState >= 3 && video.currentTime > 0 && lit(video)) {
+      turn(video);
       window.setTimeout(coverOff, SETTLE);
     } else if (left > 0) {
       window.setTimeout(function () {
@@ -254,14 +367,15 @@
       pending += 1;
       var mine = pending;
       window.setTimeout(function () {
-        var width = even(window.innerWidth);
-        var height = even(window.innerHeight);
+        var size = streamSize();
         var moved =
-          Math.abs(width - Number(field("videoSizeCustom.width"))) >= STEP ||
-          Math.abs(height - Number(field("videoSizeCustom.height"))) >= STEP;
+          Math.abs(size.width - Number(field("videoSizeCustom.width"))) >=
+            STEP ||
+          Math.abs(size.height - Number(field("videoSizeCustom.height"))) >=
+            STEP;
         if (mine === pending && field("hostId") && moved) {
           tell("loading");
-          open(field("hostId"), field("appId"), width, height);
+          open(field("hostId"), field("appId"), size.width, size.height);
         }
       }, DEBOUNCE);
     });
@@ -289,6 +403,9 @@
     button.textContent = "\u26f6";
     button.addEventListener("click", fullscreen);
     document.body.appendChild(button);
+    ["mousemove", "mousedown", "mouseup"].forEach(function (name) {
+      window.addEventListener(name, pointer, true);
+    });
     follow();
     waitForPicture(POLLS);
   }
@@ -299,10 +416,30 @@
     return;
   }
   coverOn();
-  if (/\/stream\.html$/.test(window.location.pathname)) {
-    bare();
+  // A game opened from Play carries its platform: its shape comes first, so the
+  // stream starts at the right size without a click. Anything else (plain
+  // /steam, Steam Big Picture) starts at once at the window's size.
+  if (!platform) {
+    start();
   } else {
-    home();
+    fetch("/_astralemu/systems.json", { credentials: "same-origin" })
+      .then(function (response) {
+        return response.ok ? response.json() : {};
+      })
+      .catch(function () {
+        return {};
+      })
+      .then(function (data) {
+        shapes = data;
+        start();
+      });
+  }
+  function start() {
+    if (/\/stream\.html$/.test(window.location.pathname)) {
+      bare();
+    } else {
+      home();
+    }
   }
   window.addEventListener("load", decide);
 })();

@@ -46,6 +46,9 @@ function load(options = {}) {
     frames = null,
     level: brightness = 200,
     sampling = "canvas",
+    systems = "ok",
+    innerWidth = 1001,
+    innerHeight = 600,
   } = options;
   const { document, body, html } = makeDocument();
   const classes = [];
@@ -122,8 +125,8 @@ function load(options = {}) {
     localStorage: mouseStorage || storage(),
     sessionStorage: session || storage(),
     parent: { postMessage: (...args) => posts.push(args) },
-    innerWidth: 1001,
-    innerHeight: 600,
+    innerWidth,
+    innerHeight,
     devicePixelRatio: 1.5,
     setTimeout: (fn, ms) => (manual ? timers.push({ fn, ms }) : fn()),
     addEventListener: (name, handler) => {
@@ -141,12 +144,16 @@ function load(options = {}) {
         ? Promise.reject(new Error("offline"))
         : Promise.resolve({ ok: display === "ok", status: 502 });
     }
+    if (url === "/_astralemu/systems.json" && systems === "down") {
+      return Promise.reject(new Error("offline"));
+    }
     requested.push(url);
     const answer = answers[url];
     return Promise.resolve({
       ok: answer !== undefined,
       status: 401,
       text: () => Promise.resolve(answer),
+      json: () => Promise.resolve(JSON.parse(answer)),
     });
   };
   runScript(SCRIPT, {
@@ -440,6 +447,207 @@ test("without a host and app in the address nothing restarts", () => {
   const plain = load({ pathname: "/steampage/stream.html", manual: true });
   resized(plain, 1400, 700).forEach((timer) => timer.fn());
   assert.deepEqual(plain.opened, []);
+});
+
+const SHAPES = JSON.stringify({ gba: { native: [240, 160] } });
+
+test("a game opened from Play takes the game's shape, turned in a portrait window", async () => {
+  const page = load({
+    manual: true,
+    innerWidth: 400,
+    innerHeight: 800,
+    search: "?platform=gba",
+    answers: {
+      "/_astralemu/systems.json": SHAPES,
+      "api/hosts": hosts({ host_id: 1, paired: "Paired" }),
+      "api/apps?host_id=1": apps("Steam Big Picture"),
+    },
+  });
+  await flush();
+  // A 600x1200 device window holds the turned 3:2 game at 900x600.
+  assert.deepEqual(page.displays[0].body, { width: 900, height: 600 });
+  assert.deepEqual(page.opened, [
+    "stream.html?hostId=1&appId=7&videoSize=custom" +
+      "&videoSizeCustom.width=900&videoSizeCustom.height=600",
+  ]);
+});
+
+test("a landscape window keeps the picture upright and window-sized", async () => {
+  const page = load({
+    manual: true,
+    innerWidth: 1000,
+    innerHeight: 500,
+    search: "?platform=gba",
+    answers: {
+      "/_astralemu/systems.json": SHAPES,
+      "api/hosts": hosts({ host_id: 1, paired: "Paired" }),
+      "api/apps?host_id=1": apps("Steam Big Picture"),
+    },
+  });
+  await flush();
+  assert.deepEqual(page.displays[0].body, { width: 1500, height: 750 });
+});
+
+test("Steam itself is never turned, whatever the window", async () => {
+  const page = load({
+    manual: true,
+    innerWidth: 400,
+    innerHeight: 800,
+    answers: {
+      "api/hosts": hosts({ host_id: 1, paired: "Paired" }),
+      "api/apps?host_id=1": apps("Steam Big Picture"),
+    },
+  });
+  await flush();
+  assert.deepEqual(page.displays[0].body, { width: 600, height: 1200 });
+  assert.equal(page.opened[0].includes("videoSizeCustom.width=600"), true);
+});
+
+test("a picture turned a quarter takes the game's shape and maps the pointer back", async () => {
+  const video = {
+    readyState: 4,
+    currentTime: 1,
+    style: {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 900 }),
+  };
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search:
+      "?hostId=3&appId=8&videoSizeCustom.width=600&videoSizeCustom.height=1200&platform=gba",
+    innerWidth: 400,
+    innerHeight: 800,
+    video,
+    manual: true,
+    answers: { "/_astralemu/systems.json": SHAPES },
+  });
+  await flush();
+  page.timers.forEach((timer) => timer.fn());
+  assert.equal(video.style.transform, "translate(-50%, -50%) rotate(90deg)");
+  assert.equal(video.style.width, "600px");
+  assert.equal(video.style.height, "400px");
+  // A quarter turn sends the top left of the window to the top right of the game.
+  const event = { clientX: 150, clientY: 225 };
+  page.handlers.mousemove(event);
+  assert.equal(event.clientX, 150);
+  assert.equal(event.clientY, 675);
+});
+
+test("an upright picture leaves the pointer alone", async () => {
+  const event = { clientX: 150, clientY: 225 };
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search:
+      "?hostId=3&appId=8&videoSizeCustom.width=600&videoSizeCustom.height=1200",
+    innerWidth: 400,
+    innerHeight: 800,
+    manual: true,
+  });
+  await flush();
+  page.handlers.mousemove(event);
+  assert.deepEqual(event, { clientX: 150, clientY: 225 });
+});
+
+test("a turned page without a picture, or with an empty one, leaves the event alone", async () => {
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search:
+      "?hostId=3&appId=8&videoSizeCustom.width=600&videoSizeCustom.height=1200&platform=gba",
+    innerWidth: 400,
+    innerHeight: 800,
+    manual: true,
+    answers: { "/_astralemu/systems.json": SHAPES },
+  });
+  await flush();
+  const bare = { clientX: 1, clientY: 2 };
+  page.handlers.mousemove(bare);
+  assert.deepEqual(bare, { clientX: 1, clientY: 2 }, "no picture in the page");
+  const empty = {
+    readyState: 4,
+    currentTime: 1,
+    style: {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 900 }),
+  };
+  const flat = { clientX: 1, clientY: 2 };
+  const other = load({
+    pathname: "/steampage/stream.html",
+    search:
+      "?hostId=3&appId=8&videoSizeCustom.width=600&videoSizeCustom.height=1200&platform=gba",
+    innerWidth: 400,
+    innerHeight: 800,
+    video: empty,
+    manual: true,
+    answers: { "/_astralemu/systems.json": SHAPES },
+  });
+  await flush();
+  other.handlers.mousemove(flat);
+  assert.deepEqual(flat, { clientX: 1, clientY: 2 }, "a picture with no width");
+});
+
+test("a shape list that cannot be read still starts the stream", async () => {
+  const page = load({
+    manual: true,
+    innerWidth: 400,
+    innerHeight: 800,
+    search: "?platform=gba",
+    answers: {
+      "api/hosts": hosts({ host_id: 1, paired: "Paired" }),
+      "api/apps?host_id=1": apps("Steam Big Picture"),
+    },
+  });
+  await flush();
+  assert.deepEqual(page.displays[0].body, { width: 600, height: 1200 });
+  assert.equal(page.opened.length, 1);
+});
+
+test("a shape list that cannot be reached still starts the stream", async () => {
+  const page = load({
+    manual: true,
+    innerWidth: 400,
+    innerHeight: 800,
+    search: "?platform=gba",
+    systems: "down",
+    answers: {
+      "api/hosts": hosts({ host_id: 1, paired: "Paired" }),
+      "api/apps?host_id=1": apps("Steam Big Picture"),
+    },
+  });
+  await flush();
+  assert.deepEqual(page.displays[0].body, { width: 600, height: 1200 });
+});
+
+test("the turned layout comes and goes with the window's shape", async () => {
+  const video = {
+    readyState: 4,
+    currentTime: 1,
+    style: { maxWidth: "1001px", maxHeight: "600px" },
+  };
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search:
+      "?hostId=3&appId=8&videoSizeCustom.width=1500&videoSizeCustom.height=750&platform=gba",
+    innerWidth: 1000,
+    innerHeight: 500,
+    video,
+    manual: true,
+    answers: { "/_astralemu/systems.json": SHAPES },
+  });
+  await flush();
+  page.timers.forEach((timer) => timer.fn());
+  assert.equal(
+    video.style.transform,
+    undefined,
+    "a landscape window is left alone",
+  );
+  assert.equal(video.style.maxWidth, "1001px", "and keeps the bridge's cap");
+  resized(page, 500, 1000).forEach((timer) => timer.fn());
+  await flush();
+  assert.equal(page.opened.length, 1, "a portrait window starts it again");
+  assert.match(
+    page.opened[0],
+    /videoSizeCustom\.width=1124&videoSizeCustom\.height=750/,
+  );
+  assert.equal(video.style.transform, undefined, "nothing is turned in place");
+  assert.equal(video.style.maxWidth, "1001px", "the old page keeps its cap");
 });
 
 const OFFERED = {

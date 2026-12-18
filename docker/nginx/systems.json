@@ -1,0 +1,1214 @@
+{
+ "3do": {
+  "core": "opera",
+  "native": [
+   640,
+   480
+  ],
+  "type": "light_gun"
+ },
+ "3ds": {
+  "core": "citra",
+  "native": [
+   400,
+   480
+  ],
+  "scale": true,
+  "type": "dual_screen"
+ },
+ "64dd": {
+  "core": "mupen64plus_next",
+  "native": [
+   320,
+   240
+  ],
+  "scale": true
+ },
+ "acorn-archimedes": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "acpc": {
+  "core": "cap32",
+  "native": [
+   384,
+   272
+  ],
+  "type": "full_screen_pointer"
+ },
+ "amiga": {
+  "core": "puae",
+  "native": [
+   720,
+   576
+  ],
+  "type": "full_screen_pointer"
+ },
+ "amiga-cd": {
+  "core": "puae",
+  "native": [
+   720,
+   576
+  ],
+  "type": "full_screen_pointer"
+ },
+ "amiga-cd32": {
+  "core": "puae",
+  "native": [
+   720,
+   576
+  ],
+  "type": "full_screen_pointer"
+ },
+ "amstrad-gx4000": {
+  "core": "cap32",
+  "native": [
+   384,
+   272
+  ],
+  "type": "full_screen_pointer"
+ },
+ "apple-iigs": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "appleii": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "aquarius": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "arcade": {
+  "core": "fbneo",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "astrocade": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "atari-jaguar-cd": {
+  "core": "virtualjaguar",
+  "native": [
+   320,
+   240
+  ]
+ },
+ "atari-st": {
+  "core": "hatari",
+  "native": [
+   640,
+   400
+  ],
+  "type": "full_screen_pointer"
+ },
+ "atari-xegs": {
+  "core": "atari800",
+  "native": [
+   336,
+   240
+  ],
+  "type": "full_screen_pointer"
+ },
+ "atari2600": {
+  "core": "stella",
+  "native": [
+   160,
+   192
+  ]
+ },
+ "atari5200": {
+  "core": "a5200",
+  "native": [
+   320,
+   192
+  ]
+ },
+ "atari7800": {
+  "core": "prosystem",
+  "native": [
+   320,
+   240
+  ],
+  "type": "light_gun"
+ },
+ "atari800": {
+  "core": "atari800",
+  "native": [
+   336,
+   240
+  ],
+  "type": "full_screen_pointer"
+ },
+ "atari8bit": {
+  "core": "atari800",
+  "native": [
+   336,
+   240
+  ],
+  "type": "full_screen_pointer"
+ },
+ "atom": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "bally-astrocade": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "c-plus-4": {
+  "core": "vice_xplus4",
+  "native": [
+   384,
+   272
+  ],
+  "type": "full_screen_pointer"
+ },
+ "c128": {
+  "core": "vice_x128",
+  "native": [
+   384,
+   272
+  ],
+  "type": "full_screen_pointer"
+ },
+ "c16": {
+  "core": "vice_xplus4",
+  "native": [
+   384,
+   272
+  ],
+  "type": "full_screen_pointer"
+ },
+ "c64": {
+  "core": "vice_x64",
+  "native": [
+   384,
+   272
+  ],
+  "type": "full_screen_pointer"
+ },
+ "camputers-lynx": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "casio-loopy": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "casio-pv-1000": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "colecoadam": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "colecovision": {
+  "core": "bluemsx",
+  "native": [
+   272,
+   240
+  ],
+  "type": "full_screen_pointer"
+ },
+ "colour-genie": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "commodore-cdtv": {
+  "core": "puae",
+  "native": [
+   720,
+   576
+  ],
+  "type": "full_screen_pointer"
+ },
+ "cpet": {
+  "core": "vice_xpet",
+  "native": [
+   384,
+   272
+  ],
+  "type": "full_screen_pointer"
+ },
+ "creativision": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "dc": {
+  "core": "flycast",
+  "native": [
+   640,
+   480
+  ],
+  "scale": true,
+  "type": "light_gun"
+ },
+ "dos": {
+  "core": "dosbox_pure",
+  "native": [
+   640,
+   480
+  ],
+  "type": "full_screen_pointer"
+ },
+ "dragon-32-slash-64": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "enterprise": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "epoch-cassette-vision": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "epoch-super-cassette-vision": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "exelvision": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "exidy-sorcerer": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "fairchild-channel-f": {
+  "core": "freechaf",
+  "native": [
+   128,
+   64
+  ]
+ },
+ "famicom": {
+  "core": "fceumm",
+  "native": [
+   256,
+   240
+  ],
+  "type": "light_gun"
+ },
+ "fds": {
+  "core": "fceumm",
+  "native": [
+   256,
+   240
+  ],
+  "type": "light_gun"
+ },
+ "g-and-w": {
+  "core": "gw",
+  "native": [
+   320,
+   240
+  ]
+ },
+ "galaksija": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "gamate": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "gamegear": {
+  "core": "genesis_plus_gx",
+  "native": [
+   320,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "gb": {
+  "core": "gambatte",
+  "native": [
+   160,
+   144
+  ]
+ },
+ "gba": {
+  "core": "mgba",
+  "native": [
+   240,
+   160
+  ]
+ },
+ "gbc": {
+  "core": "gambatte",
+  "native": [
+   160,
+   144
+  ]
+ },
+ "genesis": {
+  "core": "genesis_plus_gx",
+  "native": [
+   320,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "hartung": {
+  "core": "potator",
+  "native": [
+   160,
+   160
+  ]
+ },
+ "hrx": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "intellivision": {
+  "core": "freeintv",
+  "native": [
+   352,
+   240
+  ]
+ },
+ "interton-vc-4000": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "jaguar": {
+  "core": "virtualjaguar",
+  "native": [
+   320,
+   240
+  ]
+ },
+ "jupiter-ace": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "laser200": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "lynx": {
+  "core": "handy",
+  "native": [
+   160,
+   102
+  ]
+ },
+ "master-system-girl": {
+  "core": "genesis_plus_gx",
+  "native": [
+   320,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "master-system-super-compact": {
+  "core": "genesis_plus_gx",
+  "native": [
+   320,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "mega-duck-slash-cougar-boy": {
+  "core": "sameduck",
+  "native": [
+   160,
+   144
+  ]
+ },
+ "mega-pc": {
+  "core": "genesis_plus_gx",
+  "native": [
+   320,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "memotech-mtx": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "microvision": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "msx": {
+  "core": "bluemsx",
+  "native": [
+   272,
+   240
+  ],
+  "type": "full_screen_pointer"
+ },
+ "msx-turbo": {
+  "core": "bluemsx",
+  "native": [
+   272,
+   240
+  ],
+  "type": "full_screen_pointer"
+ },
+ "msx2": {
+  "core": "bluemsx",
+  "native": [
+   272,
+   240
+  ],
+  "type": "full_screen_pointer"
+ },
+ "msx2plus": {
+  "core": "bluemsx",
+  "native": [
+   272,
+   240
+  ],
+  "type": "full_screen_pointer"
+ },
+ "mtx512": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "multivision": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "n64": {
+  "core": "mupen64plus_next",
+  "native": [
+   320,
+   240
+  ],
+  "scale": true
+ },
+ "nds": {
+  "core": "desmume",
+  "native": [
+   256,
+   384
+  ],
+  "type": "dual_screen"
+ },
+ "neo-geo-cd": {
+  "core": "fbneo",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "neo-geo-pocket": {
+  "core": "mednafen_ngp",
+  "native": [
+   160,
+   152
+  ]
+ },
+ "neo-geo-pocket-color": {
+  "core": "mednafen_ngp",
+  "native": [
+   160,
+   152
+  ]
+ },
+ "neogeoaes": {
+  "core": "fbneo",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "neogeomvs": {
+  "core": "fbneo",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "nes": {
+  "core": "fceumm",
+  "native": [
+   256,
+   240
+  ],
+  "type": "light_gun"
+ },
+ "ngc": {
+  "core": "dolphin",
+  "native": [
+   640,
+   480
+  ],
+  "scale": true,
+  "type": "full_screen_pointer"
+ },
+ "odyssey": {
+  "core": "o2em",
+  "native": [
+   320,
+   240
+  ]
+ },
+ "odyssey-2": {
+  "core": "o2em",
+  "native": [
+   320,
+   240
+  ]
+ },
+ "palmtex": {
+  "core": "potator",
+  "native": [
+   160,
+   160
+  ]
+ },
+ "pc-8800-series": {
+  "core": "quasi88",
+  "native": [
+   640,
+   400
+  ],
+  "type": "full_screen_pointer"
+ },
+ "pc-9800-series": {
+  "core": "np2kai",
+  "native": [
+   640,
+   400
+  ],
+  "type": "full_screen_pointer"
+ },
+ "pc-fx": {
+  "core": "mednafen_pcfx",
+  "native": [
+   256,
+   240
+  ],
+  "type": "full_screen_pointer"
+ },
+ "philips-cd-i": {
+  "core": "same_cdi",
+  "native": [
+   384,
+   280
+  ],
+  "type": "full_screen_pointer"
+ },
+ "philips-vg-5000": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "pico": {
+  "core": "picodrive",
+  "native": [
+   320,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "pocketstation": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "pokemon-mini": {
+  "core": "pokemini",
+  "native": [
+   96,
+   64
+  ]
+ },
+ "pokitto": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "ps2": {
+  "core": "pcsx2",
+  "native": [
+   640,
+   448
+  ],
+  "scale": true,
+  "type": "light_gun"
+ },
+ "psp": {
+  "core": "ppsspp",
+  "native": [
+   480,
+   272
+  ],
+  "scale": true
+ },
+ "psx": {
+  "core": "pcsx_rearmed",
+  "native": [
+   640,
+   480
+  ],
+  "scale": true,
+  "type": "light_gun"
+ },
+ "rca-studio-ii": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "sam-coupe": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "saturn": {
+  "core": "mednafen_saturn",
+  "native": [
+   704,
+   480
+  ],
+  "type": "light_gun"
+ },
+ "sc3000": {
+  "core": "bluemsx",
+  "native": [
+   272,
+   240
+  ],
+  "type": "full_screen_pointer"
+ },
+ "scummvm": {
+  "core": "scummvm",
+  "native": [
+   640,
+   480
+  ],
+  "type": "full_screen_pointer"
+ },
+ "sega-mark-iii": {
+  "core": "genesis_plus_gx",
+  "native": [
+   320,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "sega-master-system-ii": {
+  "core": "genesis_plus_gx",
+  "native": [
+   320,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "sega-mega-drive-2-slash-genesis": {
+  "core": "genesis_plus_gx",
+  "native": [
+   320,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "sega-mega-jet": {
+  "core": "genesis_plus_gx",
+  "native": [
+   320,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "sega-nomad": {
+  "core": "genesis_plus_gx",
+  "native": [
+   320,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "sega-pico": {
+  "core": "picodrive",
+  "native": [
+   320,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "sega32": {
+  "core": "picodrive",
+  "native": [
+   320,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "segacd": {
+  "core": "genesis_plus_gx",
+  "native": [
+   320,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "segacd32": {
+  "core": "genesis_plus_gx",
+  "native": [
+   320,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "sfam": {
+  "core": "snes9x",
+  "native": [
+   256,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "sg1000": {
+  "core": "genesis_plus_gx",
+  "native": [
+   320,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "sharp-x68000": {
+  "core": "px68k",
+  "native": [
+   768,
+   512
+  ],
+  "type": "full_screen_pointer"
+ },
+ "sinclair-ql": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "smc-777": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "sms": {
+  "core": "genesis_plus_gx",
+  "native": [
+   320,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "snes": {
+  "core": "snes9x",
+  "native": [
+   256,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "sord-m5": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "spectravideo": {
+  "core": "bluemsx",
+  "native": [
+   272,
+   240
+  ],
+  "type": "full_screen_pointer"
+ },
+ "super-acan": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "super-vision-8000": {
+  "core": "potator",
+  "native": [
+   160,
+   160
+  ]
+ },
+ "supergrafx": {
+  "core": "mednafen_supergrafx",
+  "native": [
+   512,
+   242
+  ],
+  "type": "full_screen_pointer"
+ },
+ "supervision": {
+  "core": "potator",
+  "native": [
+   160,
+   160
+  ]
+ },
+ "swancrystal": {
+  "core": "mednafen_wswan",
+  "native": [
+   224,
+   144
+  ]
+ },
+ "tatung-einstein": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "tera-drive": {
+  "core": "genesis_plus_gx",
+  "native": [
+   320,
+   224
+  ],
+  "type": "light_gun"
+ },
+ "tg16": {
+  "core": "mednafen_pce",
+  "native": [
+   512,
+   242
+  ],
+  "type": "full_screen_pointer"
+ },
+ "thomson-mo5": {
+  "core": "theodore",
+  "native": [
+   320,
+   200
+  ],
+  "type": "full_screen_pointer"
+ },
+ "thomson-to": {
+  "core": "theodore",
+  "native": [
+   320,
+   200
+  ],
+  "type": "full_screen_pointer"
+ },
+ "ti-99": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "ti-994a": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "tomy-tutor": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "trs-80": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "trs-80-color-computer": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "turbografx-cd": {
+  "core": "mednafen_pce",
+  "native": [
+   512,
+   242
+  ],
+  "type": "full_screen_pointer"
+ },
+ "uzebox": {
+  "core": "uzem",
+  "native": [
+   360,
+   224
+  ]
+ },
+ "vc-4000": {
+  "core": "mame",
+  "native": [
+   640,
+   480
+  ],
+  "type": "arcade"
+ },
+ "vectrex": {
+  "core": "vecx",
+  "native": [
+   330,
+   410
+  ]
+ },
+ "vic-20": {
+  "core": "vice_xvic",
+  "native": [
+   384,
+   272
+  ],
+  "type": "full_screen_pointer"
+ },
+ "videopac-g7400": {
+  "core": "o2em",
+  "native": [
+   320,
+   240
+  ]
+ },
+ "virtualboy": {
+  "core": "mednafen_vb",
+  "native": [
+   384,
+   224
+  ]
+ },
+ "vmu": {
+  "core": "vemulator",
+  "native": [
+   48,
+   32
+  ]
+ },
+ "wasm-4": {
+  "core": "wasm4",
+  "native": [
+   160,
+   160
+  ]
+ },
+ "wii": {
+  "core": "dolphin",
+  "native": [
+   640,
+   480
+  ],
+  "scale": true,
+  "type": "full_screen_pointer"
+ },
+ "wonderswan": {
+  "core": "mednafen_wswan",
+  "native": [
+   224,
+   144
+  ]
+ },
+ "wonderswan-color": {
+  "core": "mednafen_wswan",
+  "native": [
+   224,
+   144
+  ]
+ },
+ "x1": {
+  "core": "x1",
+  "native": [
+   640,
+   400
+  ],
+  "type": "full_screen_pointer"
+ },
+ "zx-spectrum-next": {
+  "core": "fuse",
+  "native": [
+   352,
+   296
+  ]
+ },
+ "zx80": {
+  "core": "81",
+  "native": [
+   320,
+   240
+  ]
+ },
+ "zx81": {
+  "core": "81",
+  "native": [
+   320,
+   240
+  ]
+ },
+ "zxs": {
+  "core": "fuse",
+  "native": [
+   352,
+   296
+  ]
+ }
+}

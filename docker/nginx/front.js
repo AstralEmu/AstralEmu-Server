@@ -25,6 +25,9 @@
   // bridge shows (its errors included) is given back.
   var COVER_MAX = 40000;
   var busy = false;
+  // The console the last Play started: the stream page decides the game's
+  // shape from it (the platform descriptors live at /_astralemu/systems.json).
+  var platform = "";
   var coverTimer = 0;
 
   function current() {
@@ -97,6 +100,8 @@
     fetch("/api/roms/" + romId, { credentials: "same-origin" })
       .then(answer)
       .then(function (rom) {
+        var slug = rom.platform_fs_slug || rom.platform_slug || "";
+        platform = slug;
         return fetch(LAUNCH_URL, {
           method: "POST",
           credentials: "same-origin",
@@ -314,7 +319,11 @@
     box.id = "astralemu-frame";
     box.setAttribute("data-path", path);
     var page = document.createElement("iframe");
-    page.setAttribute("src", TABS[path].page);
+    var source = TABS[path].page;
+    if (path === "/steam" && platform) {
+      source += "?platform=" + encodeURIComponent(platform);
+    }
+    page.setAttribute("src", source);
     page.setAttribute("title", TABS[path].title);
     page.setAttribute("allow", ALLOW);
     page.setAttribute("allowfullscreen", "");

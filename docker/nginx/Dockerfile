@@ -24,4 +24,4 @@ COPY romm-nav.js /usr/share/astralemu/romm-nav.js
 COPY door.js /usr/share/astralemu/door.js
 COPY brand /usr/share/astralemu/brand
 COPY shui-back.js /usr/share/astralemu/shui-back.js
-COPY front.js steam-screen.js steam-screen.css /usr/share/astralemu/
+COPY front.js steam-screen.js steam-screen.css systems.json /usr/share/astralemu/

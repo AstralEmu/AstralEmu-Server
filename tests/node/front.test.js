@@ -60,9 +60,10 @@ for (const player of ["ejs", "jsdos", "pico8", "easyrpg", "ruffle", "stream"]) {
         ["push", "/steam"],
       ],
     );
+    // The console travels to the stream page: it decides the game's shape.
     assert.equal(
       frame(page).querySelector("[src]").attributes.src,
-      "/steampage/",
+      "/steampage/?platform=snes",
     );
   });
 }
@@ -84,6 +85,20 @@ test("the platform slug stands in for a missing folder slug", async () => {
   });
   await flush();
   assert.equal(JSON.parse(page.calls[1].options.body).platform, "gb");
+});
+
+test("a game with no platform slug streams at the window's size", async () => {
+  const page = romm({
+    pathname: "/rom/5/ejs",
+    parts: [header(), main()],
+    routes: {
+      ...ROM,
+      "/api/roms/5": { body: { fs_name: "a.bin" } },
+    },
+  });
+  await flush();
+  const source = frame(page).querySelector("[src]").attributes.src;
+  assert.equal(source, "/steampage/");
 });
 
 const FAILURES = [
