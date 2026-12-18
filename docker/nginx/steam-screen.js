@@ -156,6 +156,10 @@
   }
 
   function streamUrl(hostId, appId, width, height) {
+    // The stream page reads the game's shape from its own address, and this
+    // navigation is the only way it gets there: without the platform the
+    // picture would come back upright, and the next resize would restart the
+    // stream at the window's size.
     return (
       "stream.html?hostId=" +
       hostId +
@@ -164,7 +168,8 @@
       "&videoSize=custom&videoSizeCustom.width=" +
       width +
       "&videoSizeCustom.height=" +
-      height
+      height +
+      (platform ? "&platform=" + encodeURIComponent(platform) : "")
     );
   }
 

@@ -466,10 +466,48 @@ test("a game opened from Play takes the game's shape, turned in a portrait windo
   await flush();
   // A 600x1200 device window holds the turned 3:2 game at 900x600.
   assert.deepEqual(page.displays[0].body, { width: 900, height: 600 });
+  // The stream page learns the game's shape from this address, so the
+  // platform travels with the stream.
   assert.deepEqual(page.opened, [
     "stream.html?hostId=1&appId=7&videoSize=custom" +
-      "&videoSizeCustom.width=900&videoSizeCustom.height=600",
+      "&videoSizeCustom.width=900&videoSizeCustom.height=600" +
+      "&platform=gba",
   ]);
+});
+
+test("the stream Play starts keeps the game's shape after the navigation", async () => {
+  // The bridge leaves its host list for the stream page: the shape has to
+  // survive that navigation, or the game would come back turned upright and
+  // the next resize would restart the stream at the window's size.
+  const first = load({
+    manual: true,
+    innerWidth: 400,
+    innerHeight: 800,
+    search: "?platform=gba",
+    answers: {
+      "/_astralemu/systems.json": SHAPES,
+      "api/hosts": hosts({ host_id: 1, paired: "Paired" }),
+      "api/apps?host_id=1": apps("Steam Big Picture"),
+    },
+  });
+  await flush();
+  const video = { readyState: 4, currentTime: 1, style: {} };
+  const second = load({
+    pathname: "/steampage/stream.html",
+    search: "?" + first.opened[0].split("?")[1],
+    innerWidth: 400,
+    innerHeight: 800,
+    video,
+    manual: true,
+    answers: { "/_astralemu/systems.json": SHAPES },
+  });
+  await flush();
+  second.timers.forEach((timer) => timer.fn());
+  assert.equal(
+    video.style.transform,
+    "translate(-50%, -50%) rotate(90deg)",
+    "the picture is turned on the page the stream really lands on",
+  );
 });
 
 test("a landscape window keeps the picture upright and window-sized", async () => {
