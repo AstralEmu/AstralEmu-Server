@@ -468,7 +468,11 @@ def test_endpoint_address_length_and_failures(
     play: Any, endpoint: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert endpoint(GAME, "/other")[0] == 404
-    assert endpoint(GAME, Content_Length="abc")[0] == 400
+    # No body: the endpoint cannot know how much a non-numeric length promises,
+    # so it answers and closes without reading. A client still writing that body
+    # would get the reset of a half-read request instead of the answer (measured
+    # under the full suite's load), which says nothing about the endpoint.
+    assert endpoint("", Content_Length="abc")[0] == 400
 
     def fail(*args: Any) -> None:
         raise OSError("disk")
