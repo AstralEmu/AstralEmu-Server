@@ -347,8 +347,12 @@
 
   function waitForPicture(left) {
     var video = document.querySelector("video");
-    if (video && video.readyState >= 3 && video.currentTime > 0 && lit(video)) {
+    // The layout does not wait for a lit picture: a game that starts on a
+    // black screen is turned all the same.
+    if (video) {
       turn(video);
+    }
+    if (video && video.readyState >= 3 && video.currentTime > 0 && lit(video)) {
       window.setTimeout(coverOff, SETTLE);
     } else if (left > 0) {
       window.setTimeout(function () {

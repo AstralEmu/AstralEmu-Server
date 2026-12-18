@@ -688,6 +688,35 @@ test("the turned layout comes and goes with the window's shape", async () => {
   assert.equal(video.style.maxWidth, "1001px", "the old page keeps its cap");
 });
 
+test("a game that starts on a black screen is turned all the same", async () => {
+  const video = {
+    readyState: 0,
+    currentTime: 0,
+    style: {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 400 }),
+  };
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search:
+      "?hostId=3&appId=8&videoSizeCustom.width=600&videoSizeCustom.height=400&platform=gba",
+    innerWidth: 400,
+    innerHeight: 800,
+    video,
+    manual: true,
+    level: 0,
+    answers: { "/_astralemu/systems.json": SHAPES },
+  });
+  await flush();
+  assert.equal(
+    video.style.transform,
+    "translate(-50%, -50%) rotate(90deg)",
+    "turned at the first poll, before any picture is lit",
+  );
+  assert.equal(page.timers.length, 1, "and the polling goes on");
+  assert.equal(video.style.width, "600px");
+  assert.equal(video.style.height, "400px");
+});
+
 const OFFERED = {
   "api/hosts": hosts({ host_id: 2, paired: "Paired" }),
   "api/apps?host_id=2": apps("Steam Big Picture"),
