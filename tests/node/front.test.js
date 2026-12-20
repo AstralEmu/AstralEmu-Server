@@ -152,7 +152,9 @@ test("a game page without a Play button gets one, dressed as RomM's", async () =
   assert.equal(added.children[0].className, "r-icon mdi mdi-play");
   assert.equal(added.children[1].textContent, "Play");
   page.mutate();
-  assert.equal(bar.children.length, 2);
+  // Play, RomM's own button and Netplay, each once.
+  assert.equal(bar.children.length, 3);
+  assert.equal(bar.querySelectorAll("#astralemu-netplay").length, 1);
   added.fire("click");
   added.fire("click");
   await flush();
@@ -166,7 +168,9 @@ test("the added button follows the page and yields to RomM's", () => {
   assert.match(bar.firstChild.className, /r-game-btn--default /);
   page.window.history.pushState({}, "", "/rom/6");
   assert.equal(bar.firstChild.getAttribute("data-astralemu-play"), "6");
-  assert.equal(bar.children.length, 2);
+  // RomM's own button, Play and Netplay.
+  assert.equal(bar.children.length, 3);
+  assert.equal(bar.querySelectorAll("#astralemu-netplay").length, 1);
   bar.appendChild(element("a", { class: "r-game-btn--action-play" }));
   page.mutate();
   assert.equal(bar.querySelector("[data-astralemu-play]"), null);
@@ -303,4 +307,139 @@ test("the header carries the fullscreen entry while a frame is open", () => {
   assert.deepEqual(calls, ["enter", "exit"]);
   page.window.history.pushState({}, "", "/search");
   assert.equal(bar.querySelector("#astralemu-fullscreen"), null);
+});
+
+// --- netplay: the room of the game -------------------------------------------
+
+const ROOMS = "/_astralemu/rooms?game=snes%3AGame";
+const netplay = (page) => page.document.getElementById("astralemu-netplay");
+const panelOf = (page) =>
+  page.document.getElementById("astralemu-netplay-panel");
+
+function netplayPage(routes = {}) {
+  const bar = actions("r-game-btn");
+  const page = romm({
+    pathname: "/rom/5",
+    parts: [header(), main(), bar],
+    routes: { ...ROM, [ROOMS]: { body: {} }, ...routes },
+  });
+  return { page, bar };
+}
+
+async function openPanel(page) {
+  netplay(page).fire("click");
+  await flush();
+  const [, ...rest] = panelOf(page).children;
+  const inputs = rest.filter((node) => node.tagName === "input");
+  const [host, close] = rest.filter((node) => node.tagName === "button");
+  const [nick, password, port, players] = inputs;
+  return { nick, password, port, players, host, close };
+}
+
+test("a game page carries one Netplay entry, gone with the page", () => {
+  const { page, bar } = netplayPage();
+  const button = netplay(page);
+  assert.equal(button.getAttribute("data-rom"), "5");
+  page.mutate();
+  assert.equal(netplay(page), button);
+  page.window.history.pushState({}, "", "/rom/6");
+  page.mutate();
+  assert.equal(netplay(page).getAttribute("data-rom"), "6");
+  assert.equal(bar.querySelectorAll("#astralemu-netplay").length, 1);
+  page.window.history.pushState({}, "", "/search");
+  page.mutate();
+  assert.equal(netplay(page), null);
+});
+
+test("the panel hosts a room with the visitor's fields", async () => {
+  const { page } = netplayPage();
+  const fields = await openPanel(page);
+  assert.equal(fields.port.value, "55435");
+  assert.equal(fields.players.value, "4");
+  fields.nick.value = "host";
+  fields.password.value = "pw";
+  fields.host.fire("click");
+  await flush();
+  const post = page.calls.find((call) => call.url === LAUNCH).options;
+  assert.deepEqual(JSON.parse(post.body), {
+    platform: "snes",
+    file: "Game.sfc",
+    netplay: {
+      role: "host",
+      nick: "host",
+      password: "pw",
+      max_players: 4,
+      port: 55435,
+    },
+  });
+  assert.equal(panelOf(page), null);
+  assert.equal(page.window.location.pathname, "/steam");
+  assert.match(notice(page).textContent, /room open at .*:55435/);
+});
+
+test("the panel names the hosted room, reopens once and closes", async () => {
+  const { page } = netplayPage({
+    "/api/roms/5": { body: { platform_slug: "snes", fs_name: "Game.sfc" } },
+    [ROOMS]: { body: { "room-1": { room_name: "Co op", port: 6000 } } },
+  });
+  await openPanel(page);
+  const fields = await openPanel(page);
+  assert.equal(
+    page.body.querySelectorAll("#astralemu-netplay-panel").length,
+    1,
+  );
+  assert.match(panelOf(page).children[1].textContent, /Co op .*:6000/);
+  fields.nick.value = "host";
+  fields.host.fire("click");
+  await flush();
+  const post = page.calls.find((call) => call.url === LAUNCH).options;
+  assert.equal(JSON.parse(post.body).platform, "snes");
+  page.window.history.pushState({}, "", "/rom/5");
+  page.mutate();
+  const again = await openPanel(page);
+  again.close.fire("click");
+  assert.equal(panelOf(page), null);
+});
+
+const BAD_FIELDS = [
+  ["nick", "two words", /nickname/],
+  ["port", "80", /port/],
+  ["port", "70000", /port/],
+  ["port", "none", /port/],
+  ["players", "1", /2 to 16/],
+  ["players", "17", /2 to 16/],
+  ["players", "none", /2 to 16/],
+];
+
+for (const [field, value, text] of BAD_FIELDS) {
+  test(`the panel refuses ${field} "${value}" without a launch`, async () => {
+    const { page } = netplayPage();
+    const fields = await openPanel(page);
+    fields.nick.value = "host";
+    fields[field].value = value;
+    fields.host.fire("click");
+    await flush();
+    assert.match(notice(page).textContent, text);
+    assert.equal(
+      page.calls.some((call) => call.url === LAUNCH),
+      false,
+    );
+  });
+}
+
+test("netplay failures are shown", async () => {
+  const unreachable = netplayPage({ [ROOMS]: { reject: new Error("down") } });
+  netplay(unreachable.page).fire("click");
+  await flush();
+  assert.match(notice(unreachable.page).textContent, /unreachable: down/);
+
+  const refused = netplayPage({
+    [LAUNCH]: { ok: false, body: { error: "no core" } },
+  });
+  const fields = await openPanel(refused.page);
+  fields.nick.value = "host";
+  fields.host.fire("click");
+  await flush();
+  assert.match(notice(refused.page).textContent, /did not open: no core/);
+  assert.ok(panelOf(refused.page));
 });

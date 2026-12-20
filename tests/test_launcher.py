@@ -103,3 +103,85 @@ def test_a_rule_whose_program_is_missing_is_skipped(tmp_path: Path) -> None:
     result = run(tmp_path, "snes", game)
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == [str(game)]
+
+
+# --- netplay: the validated flags join a RetroArch command only --------------
+
+
+def netplay_run(tmp_path, system, rom_path, env_extra):
+    return (
+        run(tmp_path, system, rom_path)
+        if env_extra is None
+        else subprocess.run(
+            [str(LAUNCH), system, str(rom_path)],
+            cwd=tmp_path,
+            env={"HOME": str(tmp_path), "PATH": os.environ["PATH"], **env_extra},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    )
+
+
+def test_netplay_flags_join_the_retroarch_command(tmp_path):
+    program2 = tmp_path / "ra.sh"
+    program2.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n", encoding="utf-8")
+    program2.chmod(0o755)
+    rules(
+        tmp_path,
+        str(program2) + ' "retroarch.sh" "{rom}"',
+        system="retro",
+    )
+    game = rom(tmp_path, "Game.sfc")
+    result = netplay_run(
+        tmp_path,
+        "retro",
+        game,
+        {"ASTRALEMU_NETPLAY_FLAGS": "-H --port 55435 --nick player"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[-5:] == [
+        "-H",
+        "--port",
+        "55435",
+        "--nick",
+        "player",
+    ]
+
+
+def test_netplay_flags_ignore_other_emulators(tmp_path):
+    program = echo(tmp_path)
+    rules(tmp_path, str(program) + ' "{rom}"')
+    game = rom(tmp_path, "Game.sfc")
+    result = netplay_run(
+        tmp_path,
+        "snes",
+        game,
+        {"ASTRALEMU_NETPLAY_FLAGS": "-H --port 55435"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [str(game)]
+
+
+def test_netplay_flags_with_metacharacters_refuse(tmp_path):
+    program2 = tmp_path / "ra.sh"
+    program2.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n", encoding="utf-8")
+    program2.chmod(0o755)
+    rules(tmp_path, str(program2) + ' "retroarch.sh" "{rom}"', system="retro")
+    game = rom(tmp_path, "Game.sfc")
+    for flags in ("-H; touch PWNED", "a`id`", "x$HOME", "(sub)"):
+        result = netplay_run(
+            tmp_path, "retro", game, {"ASTRALEMU_NETPLAY_FLAGS": flags}
+        )
+        assert result.returncode == 0, result.stderr
+        # Nothing of a refused value reaches the command.
+        assert result.stdout.splitlines()[-1] == str(game), flags
+        assert not (tmp_path / "PWNED").exists(), flags
+
+
+def test_no_netplay_flags_means_the_same_command(tmp_path):
+    program = echo(tmp_path)
+    rules(tmp_path, str(program) + ' "{rom}"')
+    game = rom(tmp_path, "Game.sfc")
+    assert netplay_run(tmp_path, "snes", game, None).stdout.splitlines() == [str(game)]
+    assert netplay_run(tmp_path, "snes", game, {}).stdout.splitlines() == [str(game)]

@@ -152,3 +152,37 @@ html.astralemu-framed.astralemu-reveal .r-nav-bar {
   background: var(--r-color-brand-primary);
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
 }
+
+#astralemu-netplay {
+  margin-left: 8px;
+}
+
+#astralemu-netplay-panel {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2147483000;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(90vw, 360px);
+  padding: 20px;
+  border-radius: 12px;
+  background: var(--r-bg-color, #1e1f24);
+  color: var(--r-color-text, #eee);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+
+#astralemu-netplay-panel input,
+#astralemu-netplay-panel button {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: transparent;
+  color: inherit;
+}
+
+#astralemu-netplay-panel button {
+  cursor: pointer;
+}

@@ -26,19 +26,34 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 HOME = os.environ.get("HOME", "/home/steamheadless")
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HOME, ".local/share/astralemu")
 BIN = os.path.join(STATE, "bin")
 REQUEST = os.path.join(STATE, "play-request.json")
+ROOMS = os.path.join(STATE, "rooms.json")
+NETPLAY_CFG = os.path.join(STATE, "netplay.cfg")
+# The netplay defaults follow the RomM fork that carries the room model:
+# DEFAULT_MAX_PLAYERS in endpoints/netplay.py, RetroArch netplay_ip_port.
+NETPLAY_PORT_DEFAULT = 55435
+NETPLAY_PLAYERS_DEFAULT = 4
 RUNTIME = "/run/steam-headless"
 IGNORED = {"metadata.txt", "systeminfo.txt"}
 ADDON_DIRS = {"update", "dlc"}
 # Preferred first: a playlist or a sheet stands for the files it lists.
 CONTAINERS = (".m3u", ".cue", ".gdi")
 SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+# Netplay fields accept only what RetroArch and the sh -c of the launcher can
+# carry without quoting games: no metacharacter anywhere. The password is
+# written between double quotes in the config file, so it never holds a
+# double quote or a backslash.
+# No space in a nickname: the flags are split into words by the launcher's shell.
+NICK = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}")
+ROOM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}")
+HOSTNAME = re.compile(r"[A-Za-z0-9.:-]{1,253}")
+PASSWORD = re.compile(r"[\x20\x21\x23-\x5b\x5d\x5e-\x7e]{0,64}")
 LOCK = threading.Lock()
 
 
@@ -107,10 +122,147 @@ def emulator_from(cmd):
     return os.path.splitext(os.path.basename(words[0]))[0] if words else ""
 
 
+def netplay_params(body):
+    """The optional netplay block of a launch request, validated.
+
+    Roles and fields follow the RomM fork's room model (owner, player name,
+    password, max players, one game per room); the connection itself is
+    RetroArch's own netplay, which joins over UDP instead of the browser
+    relay the fork used, because this stack streams instead of emulating
+    in the browser.
+    """
+    block = body.get("netplay")
+    if block is None:
+        return None
+    if not isinstance(block, dict):
+        raise PlayError(400, "invalid netplay block")
+    role = block.get("role")
+    if role not in ("host", "join"):
+        raise PlayError(400, "invalid netplay role")
+    nick = block.get("nick", "player")
+    if not isinstance(nick, str) or not NICK.fullmatch(nick):
+        raise PlayError(400, "invalid netplay nickname")
+    port = block.get("port", NETPLAY_PORT_DEFAULT)
+    if isinstance(port, str) and port.isdigit():
+        port = int(port)
+    if not isinstance(port, int) or not 1024 <= port <= 65535:
+        raise PlayError(400, "invalid netplay port")
+    password = block.get("password", "")
+    if not isinstance(password, str) or not PASSWORD.fullmatch(password):
+        raise PlayError(400, "invalid netplay password")
+    params = {"role": role, "nick": nick, "port": port, "password": password}
+    if role == "join":
+        host = block.get("host")
+        if not isinstance(host, str) or not HOSTNAME.fullmatch(host):
+            raise PlayError(400, "invalid netplay host address")
+        params["host"] = host
+        return params
+    players = block.get("max_players", NETPLAY_PLAYERS_DEFAULT)
+    if isinstance(players, str) and players.isdigit():
+        players = int(players)
+    if not isinstance(players, int) or not 2 <= players <= 16:
+        raise PlayError(400, "invalid netplay player count")
+    room = block.get("room", "")
+    if not isinstance(room, str) or (room and not ROOM_NAME.fullmatch(room)):
+        raise PlayError(400, "invalid netplay room name")
+    params.update(max_players=players, room=room)
+    return params
+
+
+def netplay_flags(params, command):
+    """The RetroArch arguments for a netplay launch: -H hosts the room, -C connects to one, the config file
+    carries the password and the player count. A game that does not run on
+    a RetroArch core is refused: the room model exists only there."""
+    if "retroarch" not in command and "_libretro" not in command:
+        raise PlayError(422, "netplay needs a RetroArch game")
+    with LOCK:
+        os.makedirs(STATE, exist_ok=True)
+        # Born private: the password is never readable by others.
+        handle_fd = os.open(
+            NETPLAY_CFG + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600
+        )
+        with os.fdopen(handle_fd, "w", encoding="utf-8") as handle:
+            handle.write('netplay_password = "{}"\n'.format(params.get("password", "")))
+            # RetroArch counts the peers, the host is not one of them.
+            handle.write(
+                "netplay_max_connections = "
+                f"{params.get('max_players', NETPLAY_PLAYERS_DEFAULT) - 1}\n"
+            )
+        os.replace(NETPLAY_CFG + ".tmp", NETPLAY_CFG)
+    lines = ["-H" if params["role"] == "host" else "-C {}".format(params["host"])]
+    lines.append(f"--port {params['port']}")
+    lines.append("--nick {}".format(params["nick"]))
+    lines.append(f"--appendconfig {NETPLAY_CFG}")
+    return " ".join(lines)
+
+
+def record_room(params, appid, platform, name):
+    """The room state of a hosted game: the fork's room record fields. The
+    registry holds one record, and a new room replaces it - the box runs
+    one game, so a second room has no host process to serve it.
+    The caller holds LOCK."""
+    session_id = f"room-{int(time.time())}"
+    # The game id follows RomM's file name, as the game page asks for it.
+    stem = os.path.splitext(os.path.basename(name))[0]
+    os.makedirs(STATE, exist_ok=True)
+    room = {
+        "room_name": params.get("room") or (f"{stem} room"),
+        "current": 1,
+        "max": params.get("max_players", NETPLAY_PLAYERS_DEFAULT),
+        "player_name": params["nick"],
+        "hasPassword": bool(params.get("password")),
+        "game_id": f"{platform}:{stem}",
+        "appid": appid,
+        "port": params["port"],
+    }
+    with open(ROOMS + ".tmp", "w", encoding="utf-8") as handle:
+        json.dump({session_id: room}, handle)
+    os.replace(ROOMS + ".tmp", ROOMS)
+    return session_id
+
+
+def open_rooms(game=None):
+    """The rooms whose host game still runs, the shape of the fork's
+    GET /api/netplay/list (plus the port its browser relay never needed).
+    Dead rooms are dropped here: the lazy replacement of the fork's
+    periodic empty-room cleanup."""
+    with LOCK:
+        try:
+            with open(ROOMS, encoding="utf-8") as handle:
+                rooms = json.load(handle)
+        except (OSError, ValueError):
+            return {}
+        # The file keeps every live record whole: the listing is only a view.
+        live = {
+            session_id: room
+            for session_id, room in rooms.items()
+            if isinstance(room, dict) and game_pids(room.get("appid", 0))
+        }
+        alive = {}
+        for session_id, room in live.items():
+            if game and room.get("game_id") != game:
+                continue
+            alive[session_id] = {
+                "room_name": room.get("room_name", ""),
+                "current": room.get("current", 1),
+                "max": room.get("max", NETPLAY_PLAYERS_DEFAULT),
+                "player_name": room.get("player_name", ""),
+                "hasPassword": bool(room.get("hasPassword")),
+                "port": room.get("port", NETPLAY_PORT_DEFAULT),
+            }
+        try:
+            with open(ROOMS + ".tmp", "w", encoding="utf-8") as handle:
+                json.dump(live, handle)
+            os.replace(ROOMS + ".tmp", ROOMS)
+        except OSError as error:
+            print(f"astralemu-play: {error}", file=sys.stderr)
+    return alive
+
+
 def platform_aliases():
     """RomM slug -> EmuDeck folder, read from the script that builds the view."""
     with open(os.path.join(HERE, "romm-library-link"), encoding="utf-8") as handle:
-        block = re.search(r"declare -A alias=\((.*?)\n\)", handle.read(), re.S)
+        block = re.search(r"declare -A alias=\((.*?)\n\)", handle.read(), re.DOTALL)
     return dict(re.findall(r"\[([^\]]+)\]=(\S+)", block.group(1)))
 
 
@@ -150,7 +302,7 @@ def pick_in_folder(folder, extensions):
         preferred = sorted(p for p in found if p.lower().endswith(suffix))
         if preferred:
             return preferred[0]
-    return sorted(found)[0]
+    return min(found)
 
 
 def within(path, root):
@@ -193,9 +345,10 @@ def check_emulator(system, path):
     result = subprocess.run(
         [os.path.join(HERE, "astralemu-launch"), "--check", system, path],
         capture_output=True,
+        check=False,
     )
     if result.returncode != 0:
-        raise PlayError(422, "no emulator on the streaming box for %s" % system)
+        raise PlayError(422, f"no emulator on the streaming box for {system}")
     return result.stdout.decode(errors="replace").strip()
 
 
@@ -234,7 +387,7 @@ def game_pids(appid):
         if not entry.isdigit() or int(entry) == os.getpid():
             continue
         try:
-            with open("/proc/%s/environ" % entry, "rb") as handle:
+            with open(f"/proc/{entry}/environ", "rb") as handle:
                 if marker in handle.read().split(b"\0"):
                     pids.append(int(entry))
         except OSError:
@@ -269,7 +422,10 @@ def switch_session():
             "systemctl start steam-headless-session-switch@gaming.service",
         )
     )
-    if command and subprocess.run(command, capture_output=True).returncode != 0:
+    if (
+        command
+        and subprocess.run(command, capture_output=True, check=False).returncode != 0
+    ):
         raise PlayError(502, "the streaming box could not switch to Gaming Mode")
 
 
@@ -278,7 +434,7 @@ def open_steam(appid):
     session = os.path.join(RUNTIME, "session-environment")
     if os.path.exists(os.path.join(RUNTIME, "gamescope-ready")):
         session = os.path.join(RUNTIME, "gamescope-environment")
-    url = "steam://rungameid/%d" % ((appid << 32) | 0x02000000)
+    url = f"steam://rungameid/{(appid << 32) | 0x02000000}"
     subprocess.Popen(
         [
             "bash",
@@ -293,9 +449,11 @@ def open_steam(appid):
     )
 
 
-def play(platform, name):
+def play(platform, name, netplay=None):
     system, path = resolve_game(platform, name)
-    emulator = emulator_from(check_emulator(system, path))
+    command = check_emulator(system, path)
+    emulator = emulator_from(command)
+    flags = netplay_flags(netplay, command) if netplay else None
     vdf = shortcuts_module()
     with LOCK:
         appid = play_appid(vdf)
@@ -313,9 +471,15 @@ def play(platform, name):
             emulator,
             lambda appid=appid: bool(game_pids(appid)),
         )
+        # A join does not host anything: only a host writes a room record.
+        if netplay and netplay["role"] == "host":
+            record_room(netplay, appid, platform, name)
         os.makedirs(STATE, exist_ok=True)
+        request = {"system": system, "path": path}
+        if flags:
+            request["netplay_flags"] = flags
         with open(REQUEST + ".tmp", "w", encoding="utf-8") as handle:
-            json.dump({"system": system, "path": path}, handle)
+            json.dump(request, handle)
         os.replace(REQUEST + ".tmp", REQUEST)
         open_steam(appid)
 
@@ -356,14 +520,30 @@ class Handler(BaseHTTPRequestHandler):
                 platform, name = body["platform"], body["file"]
             except (ValueError, KeyError, TypeError) as error:
                 raise PlayError(400, "invalid request") from error
-            play(platform, name)
+            netplay = netplay_params(body)
+            play(platform, name, netplay)
         except PlayError as error:
             self.reply(error.status, {"error": str(error)})
         except OSError as error:
-            print("astralemu-play: %s" % error, file=sys.stderr)
+            print(f"astralemu-play: {error}", file=sys.stderr)
             self.reply(500, {"error": "the streaming box failed to start the game"})
         else:
             self.reply(202, {"ok": True})
+
+    def do_GET(self):
+        path, query = (
+            urlsplit(self.path).path,
+            dict(parse_qsl(urlsplit(self.path).query)),
+        )
+        game = query.get("game")
+        if path != "/rooms":
+            self.reply(404, {"error": "unknown address"})
+            return
+        try:
+            self.reply(200, open_rooms(game))
+        except OSError as error:
+            print(f"astralemu-play: {error}", file=sys.stderr)
+            self.reply(500, {"error": "the streaming box failed to list the rooms"})
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -388,7 +568,9 @@ def install():
         shutil.copy(os.path.join(HERE, name), os.path.join(BIN, name))
     if (
         subprocess.run(
-            ["pgrep", "-u", str(os.getuid()), "-x", "steam"], capture_output=True
+            ["pgrep", "-u", str(os.getuid()), "-x", "steam"],
+            capture_output=True,
+            check=False,
         ).returncode
         == 0
     ):
@@ -398,7 +580,7 @@ def install():
         )
         return 0
     vdf = shortcuts_module()
-    exe = '"%s"' % os.path.join(BIN, "astralemu-play")
+    exe = '"{}"'.format(os.path.join(BIN, "astralemu-play"))
     name = play_name()
     for folder in profiles():
         path = os.path.join(folder, "shortcuts.vdf")
@@ -408,13 +590,13 @@ def install():
                 data, root = vdf.read_shortcuts(path)
             except (OSError, vdf.VdfError) as error:
                 print(
-                    "astralemu-play: %s left alone (%s)" % (path, error),
+                    f"astralemu-play: {path} left alone ({error})",
                     file=sys.stderr,
                 )
                 continue
             if b"\x00shortcuts\x00" + vdf.write_map(root) + b"\x08" != data:
                 print(
-                    "astralemu-play: %s does not round-trip, left alone" % path,
+                    f"astralemu-play: {path} does not round-trip, left alone",
                     file=sys.stderr,
                 )
                 continue
@@ -430,7 +612,7 @@ def install():
                     (0x02, "appid", vdf.shortcut_id(exe, name)),
                     (0x01, "AppName", name),
                     (0x01, "Exe", exe),
-                    (0x01, "StartDir", '"%s"' % BIN),
+                    (0x01, "StartDir", f'"{BIN}"'),
                     (0x01, "LaunchOptions", ""),
                     (0x02, "LastPlayTime", 0),
                     (0x00, "tags", []),
@@ -446,11 +628,14 @@ def run_requested():
         with open(REQUEST, encoding="utf-8") as handle:
             request = json.load(handle)
         system, path = request["system"], request["path"]
-    except (OSError, ValueError, KeyError) as error:
-        print("astralemu-play: no game was requested (%s)" % error, file=sys.stderr)
+    except (AttributeError, KeyError, OSError, ValueError) as error:
+        print(f"astralemu-play: no game was requested ({error})", file=sys.stderr)
         return 1
     launcher = tool("astralemu-launch")
-    os.execv(launcher, [launcher, system, path])
+    environment = dict(os.environ)
+    if request.get("netplay_flags"):
+        environment["ASTRALEMU_NETPLAY_FLAGS"] = request["netplay_flags"]
+    os.execve(launcher, [launcher, system, path], environment)
 
 
 def main(argv):

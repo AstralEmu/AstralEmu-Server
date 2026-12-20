@@ -11,6 +11,9 @@
   var PLAYER = /^\/rom\/(\d+)\/(?:ejs|jsdos|pico8|easyrpg|ruffle|stream)\/?$/;
   var GAME = /^\/rom\/(\d+)\/?$/;
   var MARK = "data-astralemu-play";
+  var NETPLAY = "astralemu-netplay";
+  var NETPLAY_INPUT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
+  var NETPLAY_PORT = 55435;
   var ENTRY = "[data-astralemu-nav]";
   var FRAMED = "astralemu-framed";
   var REVEAL = "astralemu-reveal";
@@ -114,6 +117,185 @@
       });
   }
 
+  // The netplay room of the game. The box hosts it (RetroArch speaks its own
+  // UDP on the host network) and a native RetroArch peer joins it from its
+  // own machine: this stack runs one game on the box, so a second browser
+  // has no instance of its own to join with.
+  function manageNetplay(match, bar) {
+    var added = document.getElementById(NETPLAY);
+    var romId = match && bar ? match[1] : null;
+    if (added && added.getAttribute("data-rom") !== romId) {
+      added.remove();
+      added = null;
+    }
+    if (!romId) {
+      return;
+    }
+    var button = added || document.createElement("button");
+    if (!added) {
+      button.id = NETPLAY;
+      button.setAttribute("type", "button");
+      button.setAttribute("aria-label", "Netplay");
+      button.textContent = "Netplay";
+      button.className =
+        "r-game-btn r-game-btn--default r-game-btn--emphasized";
+      button.addEventListener("click", function () {
+        runNetplay(button);
+      });
+      bar.appendChild(button);
+    }
+    button.setAttribute("data-rom", romId);
+  }
+
+  function netplayFields(stem, port, players) {
+    return {
+      platform: stem.platform,
+      file: stem.file,
+      netplay: {
+        role: "host",
+        nick: stem.nick,
+        password: stem.password,
+        max_players: players,
+        port: port,
+      },
+    };
+  }
+
+  // The panel of a game's netplay room: what is hosted right now, then the
+  // fields the visitor fills to host it (nick, password, port, players).
+  function runNetplay(button) {
+    var romId = button.getAttribute("data-rom");
+    fetch("/api/roms/" + romId, { credentials: "same-origin" })
+      .then(answer)
+      .then(function (rom) {
+        return Promise.all([
+          rom,
+          fetch(
+            "/_astralemu/rooms?game=" +
+              encodeURIComponent(
+                (rom.platform_fs_slug || rom.platform_slug) +
+                  ":" +
+                  rom.fs_name.replace(/\.[^./]+$/, ""),
+              ),
+            { credentials: "same-origin" },
+          ).then(answer),
+        ]);
+      })
+      .then(function (parts) {
+        netplayPanel(parts[0], parts[1]);
+      })
+      .catch(function (error) {
+        notice("The netplay rooms are unreachable: " + error.message, true);
+      });
+  }
+
+  function netplayHost(rom, fields, panel) {
+    var port = Number(fields.port.value) || 0;
+    var players = Number(fields.players.value) || 0;
+    if (!NETPLAY_INPUT.test(fields.nick.value)) {
+      notice("The netplay nickname has characters RetroArch refuses.", true);
+      return;
+    }
+    if (port < 1024 || port > 65535) {
+      notice("The netplay port is a number between 1024 and 65535.", true);
+      return;
+    }
+    if (players < 2 || players > 16) {
+      notice("The netplay room holds 2 to 16 players.", true);
+      return;
+    }
+    fetch(LAUNCH_URL, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(
+        netplayFields(
+          {
+            platform: rom.platform_fs_slug || rom.platform_slug,
+            file: rom.fs_name,
+            nick: fields.nick.value,
+            password: fields.password.value,
+          },
+          port,
+          players,
+        ),
+      ),
+    })
+      .then(answer)
+      .then(function () {
+        notice(
+          "Netplay room open at " +
+            window.location.hostname +
+            ":" +
+            port +
+            ". A RetroArch peer joins it from its own machine.",
+        );
+        panel.remove();
+        open("/steam");
+      })
+      .catch(function (error) {
+        notice("The netplay room did not open: " + error.message, true);
+      });
+  }
+
+  function netplayPanel(rom, rooms) {
+    var old = document.getElementById(NETPLAY + "-panel");
+    if (old) {
+      old.remove();
+    }
+    var panel = document.createElement("div");
+    panel.id = NETPLAY + "-panel";
+    var title = document.createElement("h3");
+    title.textContent = "Netplay";
+    panel.appendChild(title);
+    var listed = Object.keys(rooms);
+    if (listed.length) {
+      var hosted = document.createElement("p");
+      hosted.textContent =
+        "A room is hosted: " +
+        rooms[listed[0]].room_name +
+        " (" +
+        window.location.hostname +
+        ":" +
+        rooms[listed[0]].port +
+        ")";
+      panel.appendChild(hosted);
+    }
+    var nick = document.createElement("input");
+    nick.placeholder = "Nickname";
+    var password = document.createElement("input");
+    password.placeholder = "Password (optional)";
+    password.type = "password";
+    var port = document.createElement("input");
+    port.placeholder = "Port";
+    port.value = String(NETPLAY_PORT);
+    var players = document.createElement("input");
+    players.placeholder = "Players";
+    players.value = "4";
+    [nick, password, port, players].forEach(function (field) {
+      panel.appendChild(field);
+    });
+    var host = document.createElement("button");
+    host.textContent = "Host the room";
+    host.setAttribute("type", "button");
+    host.addEventListener("click", function () {
+      netplayHost(
+        rom,
+        { nick: nick, password: password, port: port, players: players },
+        panel,
+      );
+    });
+    var cancel = document.createElement("button");
+    cancel.textContent = "Close";
+    cancel.setAttribute("type", "button");
+    cancel.addEventListener("click", function () {
+      panel.remove();
+    });
+    panel.appendChild(host);
+    panel.appendChild(cancel);
+    document.body.appendChild(panel);
+  }
+
   // Whatever pressed Play (button, card, list row, menu, address bar), RomM
   // goes to a player route. It goes back to the game page and the server plays.
   function takeOver() {
@@ -182,6 +364,8 @@
     if (model) {
       bar.insertBefore(playButton(model, wanted), bar.firstChild);
     }
+    // Like Play, it needs a button of RomM in the bar to sit with.
+    manageNetplay(match, bar && bar.querySelector(".r-game-btn") && bar);
   }
 
   // The header carries the way out of the picture: fullscreen on the whole

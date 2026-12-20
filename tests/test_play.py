@@ -41,6 +41,8 @@ def play(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(module, "BIN", str(state / "bin"))
     monkeypatch.setattr(module, "REQUEST", str(state / "play-request.json"))
     monkeypatch.setattr(module, "RUNTIME", str(tmp_path / "run"))
+    monkeypatch.setattr(module, "ROOMS", str(state / "rooms.json"))
+    monkeypatch.setattr(module, "NETPLAY_CFG", str(state / "netplay.cfg"))
     for name in (
         "ROMM_ROMS_DIR",
         "ASTRALEMU_PLAY_NAME",
@@ -417,7 +419,7 @@ def test_endpoint_starts_the_game(
     started: list[tuple[str, str]] = []
     monkeypatch.setattr(play, "play", lambda *a: started.append(a))
     assert endpoint(GAME) == (202, {"ok": True})
-    assert started == [("snes", "a.sfc")]
+    assert started == [("snes", "a.sfc", None)]
 
 
 @pytest.mark.parametrize(
@@ -493,10 +495,12 @@ def test_the_shortcut_starts_the_requested_game(
         json.dumps({"system": "snes", "path": "/r/a b.sfc"}), encoding="utf-8"
     )
     executed: list[Any] = []
-    monkeypatch.setattr(play.os, "execv", lambda *a: executed.append(a))
+    monkeypatch.setattr(play.os, "execve", lambda *a: executed.append(a))
     play.main([])
     launcher = str(BINARIES / "astralemu-launch")
-    assert executed == [(launcher, [launcher, "snes", "/r/a b.sfc"])]
+    assert executed[0][0] == launcher
+    assert executed[0][1] == [launcher, "snes", "/r/a b.sfc"]
+    assert "ASTRALEMU_NETPLAY_FLAGS" not in executed[0][2]
 
 
 def test_the_script_exits_with_the_result(
@@ -507,3 +511,275 @@ def test_the_script_exits_with_the_result(
     with pytest.raises(SystemExit) as caught:
         runpy.run_path(str(PLAY), run_name="__main__")
     assert caught.value.code == 1
+
+
+# --- netplay: the room model of the RomM fork, natively hosted --------------
+
+
+def test_netplay_defaults_and_validation(play):
+    assert play.netplay_params({"platform": "snes", "file": "a.sfc"}) is None
+    params = play.netplay_params({"netplay": {"role": "host", "password": "s3cret pw"}})
+    assert params == {
+        "role": "host",
+        "nick": "player",
+        "port": play.NETPLAY_PORT_DEFAULT,
+        "password": "s3cret pw",
+        "max_players": play.NETPLAY_PLAYERS_DEFAULT,
+        "room": "",
+    }
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "no",
+        {"role": "spectate"},
+        {"role": "host", "nick": "a;b"},
+        {"role": "host", "nick": 4},
+        {"role": "host", "nick": "two words"},
+        {"role": "join", "host": "peer", "password": 'a"b'},
+        {"role": "host", "port": 80},
+        {"role": "host", "port": "70000"},
+        {"role": "host", "port": "55435", "max_players": " 4"},
+        {"role": "join"},
+        {"role": "join", "host": "bad host"},
+        {"role": "join", "host": "peer", "nick": "-lead"},
+        {"role": "host", "max_players": 1},
+        {"role": "host", "max_players": 17},
+        {"role": "host", "password": 'a"b'},
+        {"role": "host", "room": "a/b"},
+    ],
+)
+def test_netplay_refusals(play, block):
+    status, _ = refusal(play, play.netplay_params, {"netplay": block})
+    assert status == 400
+
+
+def test_netplay_accepts_numeric_strings_and_join(play):
+    host = play.netplay_params(
+        {"netplay": {"role": "host", "port": "55436", "max_players": "6"}}
+    )
+    assert (host["port"], host["max_players"]) == (55436, 6)
+    join = play.netplay_params(
+        {"netplay": {"role": "join", "host": "192.168.1.62", "nick": "p2"}}
+    )
+    assert join == {
+        "role": "join",
+        "nick": "p2",
+        "port": play.NETPLAY_PORT_DEFAULT,
+        "password": "",
+        "host": "192.168.1.62",
+    }
+
+
+def test_netplay_flags_refuse_a_non_retroarch_game(play):
+    params = play.netplay_params({"netplay": {"role": "host"}})
+    assert (
+        refusal(play, play.netplay_flags, params, '{launchers}/azahar.sh "{rom}"')[0]
+        == 422
+    )
+
+
+def test_netplay_flags_host_a_room(play, tmp_path, monkeypatch):
+    params = play.netplay_params(
+        {"netplay": {"role": "host", "password": "secret words", "max_players": 6}}
+    )
+    flags = play.netplay_flags(
+        params, '{launchers}/retroarch.sh -L x_libretro.so "{rom}"'
+    )
+    assert flags == (f"-H --port 55435 --nick player --appendconfig {play.NETPLAY_CFG}")
+    config = Path(play.NETPLAY_CFG)
+    assert config.read_text(encoding="utf-8") == (
+        'netplay_password = "secret words"\nnetplay_max_connections = 5\n'
+    )
+    assert config.stat().st_mode & 0o777 == 0o600
+    # A passwordless room after a passworded one resets the stored value.
+    flags = play.netplay_flags(
+        play.netplay_params({"netplay": {"role": "host"}}), "retroarch"
+    )
+    assert "--appendconfig" in flags
+    assert config.read_text(encoding="utf-8") == (
+        'netplay_password = ""\nnetplay_max_connections = 3\n'
+    )
+
+
+def test_netplay_flags_join_carries_the_host(play, tmp_path, monkeypatch):
+    flags = play.netplay_flags(
+        play.netplay_params({"netplay": {"role": "join", "host": "192.168.1.62"}}),
+        "retroarch",
+    )
+    assert flags.startswith("-C 192.168.1.62 --port 55435 --nick")
+
+
+def test_room_lifecycle(play, tmp_path, monkeypatch):
+    params = play.netplay_params(
+        {"netplay": {"role": "host", "room": "Co op", "password": "pw", "nick": "host"}}
+    )
+    play.record_room(params, appid=9, platform="snes", name="Game.sfc")
+    monkeypatch.setattr(play, "game_pids", lambda appid: [123] if appid == 9 else [])
+    # Listing, filtered or not, never strips the stored record.
+    assert play.open_rooms("snes:Other") == {}
+    assert play.open_rooms("snes:Game") == play.open_rooms("snes:Game")
+    rooms = play.open_rooms("snes:Game")
+    (session_id,) = rooms
+    assert rooms[session_id] == {
+        "room_name": "Co op",
+        "current": 1,
+        "max": 4,
+        "player_name": "host",
+        "hasPassword": True,
+        "port": 55435,
+    }
+    # A stopped game is dropped from the listing and the file (lazy cleanup).
+    monkeypatch.setattr(play, "game_pids", lambda appid: [])
+    assert play.open_rooms() == {}
+    assert json.loads(Path(play.ROOMS).read_text(encoding="utf-8")) == {}
+
+
+def test_rooms_listing_survives_a_failed_rewrite(play, monkeypatch, capsys):
+    Path(play.STATE).mkdir(parents=True)
+    Path(play.ROOMS).write_text('{"r": {"appid": 9}}', encoding="utf-8")
+    (Path(play.ROOMS + ".tmp")).mkdir()
+    monkeypatch.setattr(play, "game_pids", lambda appid: [1])
+    assert list(play.open_rooms()) == ["r"]
+    assert "rooms.json.tmp" in capsys.readouterr().err
+
+
+def test_rooms_without_a_file_list_nothing(play):
+    assert play.open_rooms() == {}
+
+
+def test_endpoint_carries_the_netplay_block(play, endpoint, tmp_path, monkeypatch):
+    started = []
+    monkeypatch.setattr(play, "play", lambda *a: started.append(a))
+    assert endpoint({**GAME, "netplay": {"role": "host"}}) == (202, {"ok": True})
+    assert started == [
+        (
+            "snes",
+            "a.sfc",
+            {
+                "role": "host",
+                "nick": "player",
+                "port": play.NETPLAY_PORT_DEFAULT,
+                "password": "",
+                "max_players": play.NETPLAY_PLAYERS_DEFAULT,
+                "room": "",
+            },
+        )
+    ]
+
+
+def test_the_request_carries_no_flags_without_netplay(play, tmp_path, monkeypatch):
+    game = rom(tmp_path, "roms/snes/a.sfc")
+    steps = []
+    monkeypatch.setattr(play, "check_emulator", lambda *a: steps.append(list(a)))
+    monkeypatch.setattr(play, "play_appid", lambda vdf: 9)
+    monkeypatch.setattr(play, "switch_session", lambda: None)
+    monkeypatch.setattr(play, "stop_running", lambda a: None)
+    monkeypatch.setattr(play, "open_steam", lambda a: None)
+    monkeypatch.setattr(
+        play,
+        "sync_module",
+        lambda: types.SimpleNamespace(game_ignoring_errors=lambda *a, **k: None),
+    )
+    play.play("snes", "a.sfc")
+    with open(play.REQUEST, encoding="utf-8") as handle:
+        assert json.load(handle) == {"system": "snes", "path": str(game)}
+
+
+def test_a_netplay_launch_records_the_room_and_flags(play, tmp_path, monkeypatch):
+    rom(tmp_path, "roms/snes/a.sfc")
+    monkeypatch.setattr(play, "check_emulator", lambda *a: "retroarch.sh {rom}")
+    monkeypatch.setattr(play, "play_appid", lambda vdf: 9)
+    monkeypatch.setattr(play, "switch_session", lambda: None)
+    monkeypatch.setattr(play, "stop_running", lambda a: None)
+    monkeypatch.setattr(play, "open_steam", lambda a: None)
+    monkeypatch.setattr(
+        play,
+        "sync_module",
+        lambda: types.SimpleNamespace(game_ignoring_errors=lambda *a, **k: None),
+    )
+    netplay = play.netplay_params({"netplay": {"role": "host", "room": "Room"}})
+    play.play("snes", "a.sfc", netplay)
+    with open(play.REQUEST, encoding="utf-8") as handle:
+        request = json.load(handle)
+    assert request["netplay_flags"].startswith("-H --port 55435 --nick player")
+    rooms = json.loads((Path(play.STATE) / "rooms.json").read_text(encoding="utf-8"))
+    (session_id,) = rooms
+    assert rooms[session_id]["game_id"] == "snes:a"
+    assert rooms[session_id]["appid"] == 9
+
+
+def test_a_netplay_join_leaves_no_room_record(play, tmp_path, monkeypatch):
+    rom(tmp_path, "roms/snes/a.sfc")
+    monkeypatch.setattr(play, "check_emulator", lambda *a: "retroarch.sh {rom}")
+    monkeypatch.setattr(play, "play_appid", lambda vdf: 9)
+    monkeypatch.setattr(play, "switch_session", lambda: None)
+    monkeypatch.setattr(play, "stop_running", lambda a: None)
+    monkeypatch.setattr(play, "open_steam", lambda a: None)
+    monkeypatch.setattr(
+        play,
+        "sync_module",
+        lambda: types.SimpleNamespace(game_ignoring_errors=lambda *a, **k: None),
+    )
+    join = play.netplay_params({"netplay": {"role": "join", "host": "lan"}})
+    play.play("snes", "a.sfc", join)
+    assert not (Path(play.STATE) / "rooms.json").exists()
+
+
+def test_an_emulator_without_a_core_refuses_netplay(play, tmp_path, monkeypatch):
+    rom(tmp_path, "roms/snes/a.sfc")
+    monkeypatch.setattr(play, "check_emulator", lambda *a: "azahar.sh {rom}")
+    netplay = play.netplay_params({"netplay": {"role": "host"}})
+    assert refusal(play, play.play, "snes", "a.sfc", netplay)[0] == 422
+
+
+def test_the_shortcut_exports_the_netplay_flags(play, tmp_path, monkeypatch):
+    Path(play.STATE).mkdir(parents=True)
+    Path(play.REQUEST).write_text(
+        json.dumps(
+            {
+                "system": "snes",
+                "path": "/r/a b.sfc",
+                "netplay_flags": "-H --port 55435",
+            }
+        ),
+        encoding="utf-8",
+    )
+    seen = []
+    monkeypatch.setattr(play.os, "execve", lambda *a: seen.append(a))
+    play.main([])
+    launcher = str(BINARIES / "astralemu-launch")
+    assert seen[0][0] == launcher
+    assert seen[0][2]["ASTRALEMU_NETPLAY_FLAGS"] == "-H --port 55435"
+
+
+def test_the_shortcut_without_flags_exports_nothing(play, tmp_path, monkeypatch):
+    Path(play.STATE).mkdir(parents=True)
+    Path(play.REQUEST).write_text(
+        json.dumps({"system": "snes", "path": "/r/a.sfc"}), encoding="utf-8"
+    )
+    seen = []
+    monkeypatch.setattr(play.os, "execve", lambda *a: seen.append(a))
+    play.main([])
+    assert "ASTRALEMU_NETPLAY_FLAGS" not in seen[0][2]
+
+
+def test_rooms_are_served_on_the_socket(play, monkeypatch):
+    server = types.SimpleNamespace(replies=[])
+
+    def get(path):
+        handler = play.Handler.__new__(play.Handler)
+        handler.path = path
+        handler.reply = lambda status, body: server.replies.append((status, body))
+        handler.do_GET()
+        return server.replies[-1]
+
+    assert get("/elsewhere") == (404, {"error": "unknown address"})
+    assert get("/rooms?game=snes%3Aa") == (200, {})
+
+    def broken(game):
+        raise OSError("no /proc")
+
+    monkeypatch.setattr(play, "open_rooms", broken)
+    assert get("/rooms")[0] == 500
