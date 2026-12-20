@@ -226,8 +226,8 @@ services:
       - ${ROMM_LIBRARY_DIR:-./data/library}/bios:/home/steamheadless/Emulation/bios
       - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/.X11-unix:/tmp/.X11-unix
       - ${STEAM_SOCKETS_DIR:-./data/steam/sockets}/pulse:/tmp/pulse
-      # Shared with the front door: the game file -> Steam app id map, and the
-      # socket through which RomM's Play button starts games.
+      # Shared with the front door: the socket through which RomM's Play
+      # button starts games (and the game -> Steam app id map).
       - astralemu-shared:/var/lib/astralemu
 
   # The WebRTC Moonlight bridge: Sunshine keeps encoding on the GPU, this
