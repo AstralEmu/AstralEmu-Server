@@ -280,13 +280,17 @@ def started(script: str, environment: dict[str, str]) -> subprocess.Popen[bytes]
     Popen returns as soon as the fork happened: until the child execs, the
     kernel shows no environment for it, and a scan of /proc at that instant
     finds no process for the marker (measured: 379 misses out of 400
-    immediate reads). The child reports its exec through a pipe first.
+    immediate reads). The child reports its exec on its own stdout.
     """
+    # The signal rides the child's own stdout instead of a redirected
+    # inherited fd: a shell that closes inherited descriptors at startup
+    # (Debian dash on the CI runner, measured) would drop the pipe before
+    # the redirect and report no ready line at all.
     read_fd, write_fd = os.pipe()
     child = subprocess.Popen(
-        ["sh", "-c", f"echo ready >&{write_fd}; {script}"],
+        ["sh", "-c", f"echo ready; {script}"],
         env=environment,
-        pass_fds=(write_fd,),
+        stdout=write_fd,
     )
     os.close(write_fd)
     try:

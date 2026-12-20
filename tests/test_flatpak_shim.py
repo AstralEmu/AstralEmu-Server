@@ -25,12 +25,19 @@ def shim(tmp_path: Path) -> Path:
 
 
 def run(tmp_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    # The caller's XDG_* values must not reach the shim: the tests reason on
+    # the environment the shim builds itself, and a runner that exports
+    # XDG_CONFIG_HOME would otherwise answer every case for it.
+    env = {
+        key: value for key, value in os.environ.items() if not key.startswith("XDG_")
+    }
+    env["HOME"] = str(tmp_path)
     return subprocess.run(
         [str(shim(tmp_path)), *args],
         capture_output=True,
         text=True,
         check=False,
-        env={**os.environ, "HOME": str(tmp_path)},
+        env=env,
     )
 
 
