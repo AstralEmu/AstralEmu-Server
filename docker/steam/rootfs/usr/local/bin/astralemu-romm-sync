@@ -1,0 +1,584 @@
+#!/usr/bin/env python3
+"""Exchange a launched game's saves, states and firmware with RomM.
+
+Port of the RomM fork's asset exchange (backend/services/retroarch_sync.py on
+features/play-with-native-retroarch) for the streaming box, which talks to
+RomM over its REST API where the fork used its in-process database handlers:
+
+  restore  the last save and state RomM keeps for the game are put back in
+           the emulator's folders before the emulator starts, and firmware
+           RomM has for the platform and the box lacks is downloaded;
+  periodic while the game runs, the saves, states and screenshots it writes
+           cross to RomM every five minutes, as the fork's sync loop did
+           (SYNC_INTERVAL_SECONDS = 300), and once more when the game ends.
+
+A restore never destroys a local copy that is at least as new as RomM's, and
+a replaced file first moves to a .astralemu-romm-backup folder, as the switch
+save sync already keeps its replaced copies: nothing is deleted here either
+side. The folders come from RetroArch's own configuration (EmuDeck's layout
+as the fallback), the game record from its file name, and every RomM failure
+is reported on stderr and swallowed so the game starts whatever RomM answers.
+
+astralemu-playd calls game_ignoring_errors(); the command line runs a manual
+restore or push.
+"""
+
+import contextlib
+import json
+import os
+import re
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+
+HOME = Path(os.environ.get("HOME", "/home/steamheadless"))
+RA_CONFIG = Path(
+    os.environ.get(
+        "ASTRALEMU_RA_CONFIG",
+        str(HOME / ".var/app/org.libretro.RetroArch/config/retroarch/retroarch.cfg"),
+    )
+)
+UA = "Mozilla/5.0 (compatible; astralemu-romm-sync)"
+BACKUP_DIRNAME = ".astralemu-romm-backup"
+SYNC_INTERVAL = 300
+API_TIMEOUT = float(os.environ.get("ASTRALEMU_ROMM_SYNC_TIMEOUT", "15"))
+
+# RetroArch's configuration keys and the folders EmuDeck's flatpak setup
+# writes on this image when the configuration does not name one.
+DEFAULT_DIRS = {
+    "savefile_directory": "Emulation/saves/retroarch",
+    "savestate_directory": "Emulation/saves/retroarch/states",
+    "screenshot_directory": "Emulation/screenshots",
+    "system_directory": "Emulation/bios",
+}
+KINDS = {"save": "saves", "state": "states", "screenshot": "screenshots"}
+
+
+def log(message):
+    print(f"astralemu-romm-sync: {message}", file=sys.stderr, flush=True)
+
+
+def setting(name, default):
+    return os.environ.get(name, default)
+
+
+def base():
+    return setting("ROMM_API_URL", "http://127.0.0.1:8090").rstrip("/")
+
+
+def token():
+    tok = setting("ROMM_API_TOKEN", "").strip()
+    if tok:
+        return tok
+    path = Path(
+        setting("ROMM_API_TOKEN_FILE", "~/.config/astralemu/romm-token")
+    ).expanduser()
+    return path.read_text().strip() if path.is_file() else ""
+
+
+def enabled():
+    """True when the exchange is wanted: not turned off and a token exists."""
+    if setting("ASTRALEMU_ROMM_SYNC", "").lower() in ("0", "off", "no"):
+        return False
+    return bool(token())
+
+
+def api(base_url, tok, path, data=None, content_type=None, method=None):
+    """(status, body) of one RomM call; HTTP errors are returned, not raised.
+
+    Status 0 with an empty body means RomM was unreachable; callers treat it
+    as "nothing happened", the same way an HTTP error is treated.
+    """
+    request = urllib.request.Request(base_url + path, data=data, method=method)
+    request.add_header("Authorization", "Bearer " + tok)
+    request.add_header("User-Agent", UA)
+    if content_type:
+        request.add_header("Content-Type", content_type)
+    try:
+        with urllib.request.urlopen(request, timeout=API_TIMEOUT) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read()
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        log(f"RomM unreachable on {path} ({error})")
+        return 0, b""
+
+
+def multipart(field, filename, data):
+    """A one-file multipart body for RomM's asset upload endpoints."""
+    boundary = "AstralemuRommSyncBoundary"
+    head = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="{field}"; '
+        f"filename={json.dumps(filename)}\r\n"
+        "Content-Type: application/octet-stream\r\n\r\n"
+    ).encode()
+    body = head + data + f"\r\n--{boundary}--\r\n".encode()
+    return body, f"multipart/form-data; boundary={boundary}"
+
+
+def upload(base_url, tok, kind, rom_id, emulator, path):
+    """POST one save, state or screenshot file (RomM upserts by file name)."""
+    query = f"?rom_id={rom_id}"
+    if emulator:
+        query += "&emulator=" + urllib.parse.quote(emulator)
+    data, ctype = multipart(kind[:-1] + "File", path.name, path.read_bytes())
+    status, _ = api(
+        base_url,
+        tok,
+        f"/api/{kind}{query}",
+        data=data,
+        content_type=ctype,
+        method="POST",
+    )
+    return status == 200
+
+
+def pages(base_url, tok, path):
+    """RomM's paginated lists, yielded item by item."""
+    offset, size = 0, 500
+    while True:
+        joiner = "&" if "?" in path else "?"
+        status, body = api(base_url, tok, f"{path}{joiner}limit={size}&offset={offset}")
+        page = json.loads(body) if status == 200 and body else {}
+        items = page.get("items", [])
+        yield from items
+        if len(items) < size:
+            return
+        offset += size
+
+
+def newest(entries):
+    """RomM's last written entry: the stamps share one source format, so the
+    order of the strings is the order of the writes."""
+    return (
+        max(entries, key=lambda e: e.get("updated_at") or e.get("created_at") or "")
+        if entries
+        else None
+    )
+
+
+def stamp_of(entry):
+    """Unix time of RomM's last write, None when the stamp does not parse."""
+    stamp = entry.get("updated_at") or entry.get("created_at") or ""
+    try:
+        return datetime.fromisoformat(stamp).timestamp()
+    except ValueError:
+        return None
+
+
+def find_rom(base_url, tok, platform, name):
+    """RomM's record for the game, matched on the file name it filed.
+
+    The request names the game exactly as RomM filed it (a folder rom by its
+    folder name), so the match is on fs_name, inside the requested platform
+    when RomM lists it: two platforms can hold the same file name and the
+    record of the requested platform is the one its saves belong to.
+    """
+    status, body = api(base_url, tok, "/api/platforms")
+    platforms = json.loads(body) if status == 200 and body else []
+    wanted = [
+        p["id"]
+        for p in platforms
+        if isinstance(p, dict)
+        and p.get("slug") == platform
+        and isinstance(p.get("id"), int)
+    ]
+    for rom in pages(
+        base_url,
+        tok,
+        "/api/roms?with_char_index=false"
+        + "".join(f"&platform_ids={i}" for i in wanted),
+    ):
+        if rom.get("fs_name") == name:
+            return rom
+    # The platform list can lag the scan or misname a slug: fall back to the
+    # whole library, also accepting the name without its extension.
+    stem = os.path.splitext(name)[0]
+    for rom in pages(base_url, tok, "/api/roms?with_char_index=false"):
+        if rom.get("fs_name") in (name, stem):
+            return rom
+    return None
+
+
+def retro_dirs():
+    """The folders RetroArch itself names, EmuDeck's layout as the fallback."""
+    folders = {key: HOME / value for key, value in DEFAULT_DIRS.items()}
+    try:
+        lines = RA_CONFIG.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return folders
+    for line in lines:
+        if "=" not in line or line.lstrip().startswith("#"):
+            continue
+        key, _, value = line.partition("=")
+        if key.strip() in DEFAULT_DIRS:
+            folders[key.strip()] = Path(
+                os.path.expanduser(value.strip().strip('"').strip("'"))
+            )
+    return folders
+
+
+def session_for(platform, name, system, rom, emulator):
+    """The exchange's view of one game: its names and its folders."""
+    return {
+        "platform": platform,
+        "name": name,
+        "system": system,
+        "rom": str(rom),
+        "stem": os.path.splitext(os.path.basename(str(rom)))[0],
+        "emulator": emulator,
+        "dirs": retro_dirs(),
+        "rom_record": None,
+        "baseline": {},
+    }
+
+
+def state_to_upload(after):
+    """The fork's rule, on the file name part that follows the game stem:
+    core-named auto states and timestamped states cross to RomM, the plain
+    working state.auto and the slot files stay local."""
+    return bool(
+        re.search(r"^\.[a-z0-9_]+\.state\.auto$", after)
+        or re.search(r"^_\d{8}_\d{6}\.", after)
+    )
+
+
+def game_files(session):
+    """The files of this game only, kind by kind.
+
+    The fork pushed whole per-session directories; these folders are shared
+    and permanent, so the same rule applied there narrows every list to the
+    files the game's stem names.
+    """
+    stem = session["stem"]
+    found = {}
+    folder = session["dirs"]["savefile_directory"]
+    if folder.is_dir():
+        found["save"] = sorted(
+            p for p in folder.iterdir() if p.is_file() and p.name.startswith(stem + ".")
+        )
+    folder = session["dirs"]["savestate_directory"]
+    if folder.is_dir():
+        found["state"] = sorted(
+            p
+            for p in folder.iterdir()
+            if p.is_file()
+            and state_to_upload(p.name[len(stem) :])
+            and (p.name.startswith(stem + ".") or p.name.startswith(stem + "_"))
+        )
+
+    folder = session["dirs"]["screenshot_directory"]
+    if folder.is_dir():
+        found["screenshot"] = sorted(
+            p
+            for p in folder.iterdir()
+            if p.is_file()
+            and p.suffix.lower() == ".png"
+            and p.name.startswith(stem + ".")
+        )
+    return found
+
+
+def fetch_asset(base_url, tok, kind, entry):
+    """The bytes RomM keeps for a save or state: the content route the
+    romm-sync client itself uses (GET /api/saves/{id}/content), proven
+    against the RomM this box talks to."""
+    asset_id = entry.get("id")
+    if not isinstance(asset_id, int):
+        return None
+    status, body = api(base_url, tok, f"/api/{kind}/{asset_id}/content")
+    return body if status == 200 and body else None
+
+
+def write_restored(target, data, session):
+    """Put restored bytes in place, the replaced file kept in the backup
+    folder of its own directory: the file is written aside then moved, and
+    a failed move leaves no half-written file behind."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    backup = target.parent / BACKUP_DIRNAME
+    if target.is_file():
+        backup.mkdir(exist_ok=True)
+        suffix = datetime.now().strftime("%Y%m%d-%H%M%S")
+        # Moved, not deleted: the replaced copy stays in the backup folder.
+        target.replace(backup / (target.name + "." + suffix))
+    with tempfile.NamedTemporaryFile(
+        dir=target.parent, prefix=".astralemu-romm-", delete=False
+    ) as handle:
+        handle.write(data)
+        staged = handle.name
+    try:
+        os.replace(staged, target)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(staged)
+        raise
+
+
+def local_mtime(path):
+    return path.stat().st_mtime
+
+
+def restore_one(base_url, tok, kind, entry, target, session):
+    """One save or state across, RomM's copy skipped when the local one is
+    at least as new (a launch after a failed push would otherwise roll the
+    game back). Returns the file name when something was written."""
+    if target.is_file():
+        restamp = stamp_of(entry)
+        if restamp is None or local_mtime(target) >= restamp:
+            if restamp is None:
+                log(f"kept {target.name}: RomM's stamp does not parse")
+            return ""
+    data = fetch_asset(base_url, tok, kind, entry)
+    if data is None:
+        log(f"RomM kept no readable copy of {entry.get('file_name', '?')}")
+        return ""
+    write_restored(target, data, session)
+    return target.name
+
+
+def restore_firmware(base_url, tok, session, rom):
+    """Firmware RomM has for the platform and the emulator folders lack:
+    downloaded whole, never overwritten, one log line per file."""
+    folder = session["dirs"]["system_directory"]
+    if not folder.is_dir() or not isinstance(rom.get("platform_id"), int):
+        return []
+    status, body = api(base_url, tok, f"/api/firmware?platform_id={rom['platform_id']}")
+    records = json.loads(body) if status == 200 and body else []
+    done = []
+    for record in records:
+        name = record.get("file_name") or ""
+        if not name or not isinstance(record.get("id"), int):
+            continue
+        if name_in_system(folder, name):
+            continue
+        status, body = api(
+            base_url,
+            tok,
+            f"/api/firmware/{record['id']}/content/{urllib.parse.quote(name)}",
+        )
+        if status != 200 or not body:
+            log(f"firmware {name} did not download (status {status})")
+            continue
+        target = folder / name
+        try:
+            # Exclusive create: a file placed meanwhile is never touched.
+            with open(target, "xb") as handle:
+                handle.write(body)
+        except FileExistsError:
+            continue
+        except OSError as error:
+            log(f"firmware {name} could not be written ({error})")
+            continue
+        log(f"firmware {name} restored to {target}")
+        done.append(name)
+    return done
+
+
+def name_in_system(folder, name):
+    """A firmware file already on the box, here or one folder deep (EmuDeck
+    keeps some BIOS folders nested)."""
+    try:
+        entries = list(folder.iterdir())
+    except OSError:
+        return True
+    for entry in entries:
+        if entry.name == name:
+            return True
+        if entry.is_dir():
+            try:
+                if any(
+                    child.name == name
+                    for child in folder.joinpath(entry.name).iterdir()
+                ):
+                    return True
+            except OSError:
+                continue
+    return False
+
+
+def restore(base_url, tok, session):
+    """RomM's last save and state back in the emulator folders, then the
+    firmware the platform needs that the box lacks. The baseline for the
+    push loop is taken after the writes."""
+    rom = find_rom(base_url, tok, session["platform"], session["name"])
+    if not rom or not isinstance(rom.get("id"), int):
+        log(
+            f"RomM has no record of {session['name']} ({session['platform']}): "
+            "saves stay local for now"
+        )
+        return None
+    session["rom_record"] = rom
+    wrote = []
+    for kind, folder_key, suffix in (
+        ("saves", "savefile_directory", ""),
+        ("states", "savestate_directory", ".state.auto"),
+    ):
+        status, body = api(base_url, tok, f"/api/{kind}?rom_id={rom['id']}")
+        entries = json.loads(body) if status == 200 and body else []
+        entry = newest(entries)
+        if not entry:
+            continue
+        extension = suffix or (
+            entry.get("file_extension") or Path(entry.get("file_name", "x.srm")).suffix
+        )
+        target = session["dirs"][folder_key] / (session["stem"] + extension)
+        local = restore_one(base_url, tok, kind, entry, target, session)
+        if local:
+            wrote.append(local)
+    wrote.extend(
+        name + " (firmware)" for name in restore_firmware(base_url, tok, session, rom)
+    )
+    session["baseline"] = scan(session)
+    if wrote:
+        log(f"{session['name']}: restored " + ", ".join(wrote))
+    return session
+
+
+def scan(session):
+    """What the folders hold now, for the change detection of the pushes."""
+    seen = {}
+    for kind, paths in game_files(session).items():
+        for path in paths:
+            try:
+                stat = path.stat()
+            except FileNotFoundError:
+                continue
+            seen[path.name] = (kind, stat.st_mtime_ns, stat.st_size)
+    return seen
+
+
+def push(base_url, tok, session):
+    """Upload the files that changed since the last pass; an upload that
+    fails is left out of the baseline, so the next pass tries it again."""
+    rom_id = (session.get("rom_record") or {}).get("id")
+    if not isinstance(rom_id, int):
+        return 0
+    baseline = session["baseline"]
+    counts = {}
+    for kind, paths in game_files(session).items():
+        for path in paths:
+            try:
+                stat = path.stat()
+            except FileNotFoundError:
+                continue
+            mark = (kind, stat.st_mtime_ns, stat.st_size)
+            if baseline.get(path.name) == mark:
+                continue
+            if upload(base_url, tok, KINDS[kind], rom_id, session["emulator"], path):
+                baseline[path.name] = mark
+                counts[kind] = counts.get(kind, 0) + 1
+    if counts:
+        summary = ", ".join(f"{count} {kind}s" for kind, count in counts.items())
+        log(f"{session['name']}: pushed {summary}")
+    return sum(counts.values())
+
+
+def start_session(session, alive):
+    """The fork's sync loop for one session: pushes every interval while the
+    game lives, then pushes once more for whatever was written at the end."""
+
+    def wait(seconds, alive):
+        deadline = time.monotonic() + seconds
+        while alive() and time.monotonic() < deadline:
+            time.sleep(min(1.0, max(0.05, deadline - time.monotonic())))
+
+    interval = SYNC_INTERVAL
+    try:
+        interval = float(setting("ASTRALEMU_SYNC_INTERVAL", str(SYNC_INTERVAL)))
+    except (TypeError, ValueError):
+        pass
+
+    def loop():
+        live_base, live_token = base(), token()
+        while True:
+            wait(interval, alive)
+            if not alive():
+                push(live_base, live_token, session)
+                return
+            push(live_base, live_token, session)
+
+    thread = threading.Thread(target=loop, name="astralemu-romm-sync", daemon=True)
+    thread.start()
+    return thread
+
+
+def game(base_url, tok, platform, name, system, rom, emulator, alive):
+    """Everything a launch needs: the restore, then the periodic loop."""
+    session = restore(base_url, tok, session_for(platform, name, system, rom, emulator))
+    if session is None:
+        return None
+    start_session(session, alive)
+    return session
+
+
+def reporting_exchange(base_url, tok, platform, name, system, rom, emulator, alive):
+    """game() with the failure logged: the reraise keeps unknown failures
+    loud while the caller gets one report, not a broken game."""
+    try:
+        return game(base_url, tok, platform, name, system, rom, emulator, alive)
+    except Exception as error:
+        log(f"RomM exchange ignored ({error})")
+        raise
+
+
+def game_ignoring_errors(platform, name, system, rom, emulator, alive):
+    """game() with every failure turned into "nothing": RomM never blocks a
+    game, not even an unreadable token file (the caller logs it and starts
+    the game all the same)."""
+    if not enabled():
+        return None
+    with contextlib.suppress(Exception):
+        return reporting_exchange(
+            base(), token(), platform, name, system, rom, emulator, alive
+        )
+    return None
+
+
+def main(argv):
+    """restore|push <platform> <rom file> [--emulator NAME]: a manual pass."""
+    emulator = ""
+    words = list(argv)
+    if "--emulator" in words:
+        where = words.index("--emulator")
+        try:
+            emulator = words[where + 1]
+        except IndexError:
+            emulator = ""
+        words = words[:where] + words[where + 2 :]
+    if len(words) != 3 or words[0] not in ("restore", "push"):
+        print(
+            "usage: astralemu-romm-sync restore|push <platform> <rom file>"
+            " [--emulator NAME]",
+            file=sys.stderr,
+        )
+        return 2
+    command, platform, rom = words
+    name = os.path.basename(rom)
+    if command == "restore":
+        return (
+            0
+            if restore(
+                base(), token(), session_for(platform, name, platform, rom, emulator)
+            )
+            is not None
+            else 1
+        )
+    session = session_for(platform, name, platform, rom, emulator)
+    rom_record = find_rom(base(), token(), platform, name)
+    if not rom_record:
+        log(f"RomM has no record of {name}: nothing pushed")
+        return 1
+    session["rom_record"] = rom_record
+    push(base(), token(), session)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
