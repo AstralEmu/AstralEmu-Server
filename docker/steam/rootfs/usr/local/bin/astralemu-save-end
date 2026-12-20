@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""Save the running game when its session ends, then let it go.
+
+Port of the RomM fork's end-of-session auto-save (its daemon watches the
+player's heartbeat and, on connection lost, runs SAVE_AND_QUIT: a
+screenshot of the moment, SAVE_STATE, a mirror of the newest state file to
+the core-named name its sync pushes, then QUIT - see
+backend/services/retroarch_daemon.py:_handle_connection_lost and
+backend/services/retroarch_instance.py:execute_command). On this box the
+same moment is the end of the Sunshine session, whatever ended it: the
+client closed the stream or the connection was simply lost. Sunshine runs
+each preparation command's "undo" when the session ends, so the gaming
+application carries this script as its "undo" (sunshine-apps).
+
+One game runs at a time (astralemu-play ends the previous one before a new
+launch) and its launch record (play-request.json) names the app id, the
+emulator and whether a RetroArch core is in play. A RetroArch core is
+commanded over the network-control socket the fork used, from the session
+overlay astralemu-play installs and every RetroArch launch appends
+(astralemu-launch); the newest state file that appeared during the save is
+then mirrored the way the fork did. Any other emulator is asked to
+terminate the way Steam stops a game, so the exit save its own
+configuration has is written on the way out. The RomM push stays in
+astralemu-romm-sync's loop, which pushes once more the moment the game
+process is gone - the fork also left the last push to its periodic loop.
+
+Nothing here destroys: a replaced state mirror first moves to the backup
+folder of its directory, like every RomM exchange here does.
+"""
+
+import contextlib
+import importlib.machinery
+import importlib.util
+import json
+import os
+import shutil
+import socket
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+# The fork's SAVE_AND_QUIT waited 1.0 s for SAVE_STATE to land before it
+# mirrored and quit (retroarch_instance.py). The port keeps the same wait.
+SAVE_WAIT = 1.0
+STATE_SUFFIX = ".state.auto"
+
+
+def log(message):
+    print(f"astralemu-save-end: {message}", file=sys.stderr, flush=True)
+
+
+def setting(name, default):
+    return os.environ.get(name, default)
+
+
+_PLAY = None
+
+
+def play_module():
+    """The launcher's own helpers, loaded the way it loads its own tools."""
+    global _PLAY
+    if _PLAY is None:
+        loader = importlib.machinery.SourceFileLoader(
+            "astralemu_play_for_save_end", os.path.join(HERE, "astralemu-play")
+        )
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        _PLAY = module
+    return _PLAY
+
+
+_SYNC = None
+
+
+def sync_module():
+    """The RomM exchange, for the folders RetroArch itself names."""
+    global _SYNC
+    if _SYNC is None:
+        loader = importlib.machinery.SourceFileLoader(
+            "astralemu_romm_sync_for_save_end",
+            os.path.join(HERE, "astralemu-romm-sync"),
+        )
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        _SYNC = module
+    return _SYNC
+
+
+def retroarch_keys(path):
+    """The network-command keys of the session overlay: (enabled, port).
+
+    The overlay is the one file of the truth: the launch appended it, so the
+    running RetroArch listens exactly as it names. (0, 0) when it is absent
+    or turns the socket off: no command can be spoken, the launcher never
+    appended it.
+    """
+    try:
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return False, 0
+    enabled, port = False, 0
+    for line in lines:
+        if "=" not in line or line.lstrip().startswith("#"):
+            continue
+        key, _, value = line.partition("=")
+        value = value.strip().strip('"').strip("'")
+        if key.strip() == "network_cmd_enable":
+            enabled = value.lower() == "true"
+        if key.strip() == "network_cmd_port" and value.isdigit():
+            port = int(value)
+    return enabled, port
+
+
+def ra_command(port, command):
+    """One RetroArch network command, the UDP datagram the fork sent.
+
+    RetroArch answers nothing: a datagram to a socket nobody holds is lost
+    on the floor (the loopback ICMP is dropped with no listener), so a sent
+    command proves nothing and the caller watches the game instead.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.sendto(f"{command}\n".encode(), ("127.0.0.1", port))
+
+
+def snapshot(folder, stem):
+    """The save states of this game, name -> (mtime, size), for the change
+    detection of the mirror."""
+    seen = {}
+    try:
+        entries = sorted(folder.iterdir())
+    except OSError:
+        return seen
+    for entry in entries:
+        if not entry.is_file() or not entry.name.startswith(stem):
+            continue
+        try:
+            stat = entry.stat()
+        except FileNotFoundError:
+            continue
+        seen[entry.name] = (stat.st_mtime_ns, stat.st_size)
+    return seen
+
+
+def fresh_state(before, after):
+    """The newest state file the save wrote, by the fork's own rule: a file
+    that carries .state and is not the plain working .state.auto, that
+    appeared or changed during the save. None when the save wrote no state
+    (a screenshot the core refused, a state command that went nowhere)."""
+    fresh = [
+        (after[name], name)
+        for name in after
+        if ".state" in name
+        and not name.endswith(STATE_SUFFIX)
+        and after[name] != before.get(name)
+    ]
+    return max(fresh)[1] if fresh else None
+
+
+def mirror(source, target):
+    """The fork's copy of the fresh state to the name its sync pushes, with
+    the one difference this box needs: a replaced copy first moves to the
+    backup folder of its directory, nothing is overwritten in place."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.is_file():
+        backup = target.parent / Path(
+            setting("ASTRALEMU_ROMM_SYNC_BACKUP", ".astralemu-romm-backup")
+        )
+        backup.mkdir(exist_ok=True)
+        suffix = datetime.now().strftime("%Y%m%d-%H%M%S")
+        # Moved, not deleted: the replaced copy stays in the backup folder.
+        target.replace(backup / f"{target.name}.{suffix}")
+    staged = target.parent / f".astralemu-save-end-{os.getpid()}.tmp"
+    shutil.copy2(source, staged)
+    os.replace(staged, target)
+    return target.name
+
+
+def end_retroarch(play, sync, session):
+    """The fork's SAVE_AND_QUIT for the running core: screenshot, SAVE_STATE,
+    QUIT, the launcher's own stop as the escalator, then the mirror of the
+    state the save wrote. Returns the mirrored name, "" when none."""
+    port = session["port"]
+    dirs = sync.retro_dirs()
+    states = dirs["savestate_directory"]
+    stem = session["stem"]
+    before = snapshot(states, stem)
+    if port:
+        ra_command(port, "SCREENSHOT")
+        time.sleep(SAVE_WAIT)
+        ra_command(port, "SAVE_STATE")
+        time.sleep(SAVE_WAIT)
+    # The fork sent QUIT right after the mirror; here the launcher's stop is
+    # the escalator: it ends the game the way Steam does (SIGTERM, then
+    # SIGKILL) even when the core answered nothing.
+    play.stop_running(session["appid"])
+    after = snapshot(states, stem)
+    name = fresh_state(before, after) if port else None
+    if not name:
+        log(f"{stem}: RetroArch wrote no state during the save")
+        return ""
+    target = states / f"{stem}.{session['emulator']}{STATE_SUFFIX}"
+    mirrored = mirror(states / name, target)
+    log(f"{stem}: mirrored {name} to {mirrored}")
+    return mirrored
+
+
+def end_standalone(play, session):
+    """The session end of a standalone emulator: the exit save is its own
+    configuration's business; ending it the way Steam stops a game gives
+    that save its chance. No state mirror: the fork had no standalones."""
+    play.stop_running(session["appid"])
+
+
+def run():
+    """The whole end-of-session pass on the game the last launch named."""
+    play, sync = play_module(), sync_module()
+    session = read_session(play)
+    if session is None:
+        return 0
+    if session["retroarch"]:
+        end_retroarch(play, sync, session)
+    else:
+        end_standalone(play, session)
+    return 0
+
+
+def read_session(play):
+    """(app id, emulator, stem, session overlay port, is a RetroArch core)
+    from the launch record, None when no game is running: the record is
+    stale, the game ended on its own and the sync loop already pushed."""
+    try:
+        with open(play.REQUEST, encoding="utf-8") as handle:
+            record = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(record, dict):
+        return None
+    appid = record.get("appid")
+    if not isinstance(appid, int) or not play.game_pids(appid):
+        return None
+    retroarch = record.get("retroarch") is True
+    port = 0
+    if retroarch:
+        port = retroarch_keys(play_overlay_path(play))[1]
+    return {
+        "appid": appid,
+        "emulator": record.get("emulator") or "",
+        "stem": os.path.splitext(os.path.basename(str(record.get("path") or "")))[0],
+        "port": port,
+        "retroarch": retroarch,
+    }
+
+
+def play_overlay_path(play):
+    return os.path.join(play.STATE, "retroarch-session.cfg")
+
+
+def main(argv):
+    """No options: the Sunshine undo of the gaming application runs it."""
+    if argv:
+        print("usage: astralemu-save-end", file=sys.stderr)
+        return 2
+    # The fork's daemon logged what its auto-save met and never broke the
+    # teardown; Sunshine's undo ends the session clean the same way.
+    try:
+        return run()
+    except Exception as error:  # noqa: BLE001 - the teardown never fails
+        log(f"the end of the session save was ignored ({error})")
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

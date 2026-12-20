@@ -39,6 +39,26 @@ ADDON_DIRS = {"update", "dlc"}
 # Preferred first: a playlist or a sheet stands for the files it lists.
 CONTAINERS = (".m3u", ".cue", ".gdi")
 SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+# The mark of a RetroArch core launch in the rules (a core named in -L): the
+# same distinction emulator_from() reads out of the command.
+RETROARCH_CMD = re.compile(r"-L\s+\S+_libretro\.so")
+# The session overlay astralemu-launch appends to every RetroArch core
+# launch: the network-command keys the RomM fork's own session config
+# carried (retroarch_instance.py), so the end of a session can command the
+# running core. Lives in the session home, where the runtime container and
+# the launcher can read it; the port inside is what astralemu-save-end
+# speaks to.
+SESSION_OVERLAY = "retroarch-session.cfg"
+SESSION_OVERLAY_TEXT = (
+    "# RetroArch session overlay, appended by astralemu-launch to every\n"
+    "# RetroArch core launch this stack starts. These are the keys the RomM\n"
+    "# fork's player session wrote for itself\n"
+    "# (backend/services/retroarch_instance.py): network commands on, so the\n"
+    "# fork could command the running core when its player closed, which\n"
+    "# astralemu-save-end now does at the end of the stream session.\n"
+    'network_cmd_enable = "true"\n'
+    'network_cmd_port = "55355"\n'
+)
 LOCK = threading.Lock()
 DISPLAY_LOCK = threading.Lock()
 
@@ -300,7 +320,8 @@ def open_steam(appid):
 
 def play(platform, name):
     system, path = resolve_game(platform, name)
-    emulator = emulator_from(check_emulator(system, path))
+    command = check_emulator(system, path)
+    emulator = emulator_from(command)
     vdf = shortcuts_module()
     with LOCK:
         appid = play_appid(vdf)
@@ -320,7 +341,21 @@ def play(platform, name):
         )
         os.makedirs(STATE, exist_ok=True)
         with open(REQUEST + ".tmp", "w", encoding="utf-8") as handle:
-            json.dump({"system": system, "path": path}, handle)
+            # The end of the session (astralemu-save-end, the Sunshine undo)
+            # reads what is written here: the app id, the emulator and
+            # whether a RetroArch core is running - what the fork's daemon
+            # knew of its session by holding it in memory.
+            json.dump(
+                {
+                    "system": system,
+                    "path": path,
+                    "platform": platform,
+                    "emulator": emulator,
+                    "retroarch": RETROARCH_CMD.search(command) is not None,
+                    "appid": appid,
+                },
+                handle,
+            )
         os.replace(REQUEST + ".tmp", REQUEST)
         open_steam(appid)
 
@@ -446,8 +481,24 @@ def make_server():
     return server
 
 
+def retroarch_session():
+    """The session overlay, written once in the session home. A file a
+    previous session left (or the owner edited) is left alone: the fork's
+    keys are a default, not a rule."""
+    path = os.path.join(STATE, SESSION_OVERLAY)
+    if os.path.exists(path):
+        return path
+    os.makedirs(STATE, exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as handle:
+        handle.write(SESSION_OVERLAY_TEXT)
+    os.replace(path + ".tmp", path)
+    return path
+
+
 def install():
-    """The launchers in the home (Steam's runtime hides /usr) and the shortcut."""
+    """The session overlay, the launchers in the home (Steam's runtime hides
+    /usr) and the shortcut."""
+    retroarch_session()
     os.makedirs(BIN, exist_ok=True)
     for name in ("astralemu-play", "astralemu-launch"):
         shutil.copy(os.path.join(HERE, name), os.path.join(BIN, name))
