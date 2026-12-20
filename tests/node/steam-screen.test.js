@@ -2,6 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert");
+const fs = require("node:fs");
 const path = require("node:path");
 const { makeDocument, runScript, flush } = require("./support");
 
@@ -715,6 +716,89 @@ test("a game that starts on a black screen is turned all the same", async () => 
   assert.equal(page.timers.length, 1, "and the polling goes on");
   assert.equal(video.style.width, "600px");
   assert.equal(video.style.height, "400px");
+});
+
+// The consoles the fork has no RetroArch core for (GameCube and Dreamcast
+// were already covered): this file's own descriptors for them come from the
+// emulators that really run them on the streaming box, measured there from
+// the emulators' own settings (2026-12-20: Ryujinx renders Fixed16x9,
+// Eden and Lichii keep the console's 16:9 aspect, Cemu keeps the TV's).
+const REAL = JSON.parse(
+  fs.readFileSync(
+    path.join(__dirname, "..", "..", "docker", "nginx", "systems.json"),
+    "utf8",
+  ),
+);
+const NO_CORE = ["switch", "switch-2", "wiiu"];
+
+test("the consoles whose cores the fork never covered are described", () => {
+  for (const slug of NO_CORE) {
+    let found = REAL[slug];
+    assert.ok(found, slug + " has a descriptor");
+    assert.ok(
+      found.native[0] > found.native[1],
+      slug + " is a widescreen game",
+    );
+  }
+});
+
+test("a widescreen console from Play turns and fills the portrait window", async () => {
+  const page = load({
+    manual: true,
+    innerWidth: 400,
+    innerHeight: 800,
+    search: "?platform=switch",
+    answers: {
+      "/_astralemu/systems.json": JSON.stringify(REAL),
+      "api/hosts": hosts({ host_id: 1, paired: "Paired" }),
+      "api/apps?host_id=1": apps("Steam Big Picture"),
+    },
+  });
+  await flush();
+  // The device window is 600x1200: the 16:9 game fills it turned at 1066x600.
+  const ratio = REAL.switch.native[1] / REAL.switch.native[0];
+  const round = Math.round(600 / ratio);
+  assert.deepEqual(page.displays[0].body, {
+    width: round - (round % 2),
+    height: 600,
+  });
+  assert.equal(page.opened[0].includes("&platform=switch"), true);
+});
+
+test("a widescreen console's picture is turned and its pointer maps back", async () => {
+  const video = {
+    readyState: 4,
+    currentTime: 1,
+    style: {},
+    // The upright element: the game's own shape as the window holds it (400
+    // wide, 16:9 tall), laid out then turned.
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 450 }),
+  };
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search:
+      "?hostId=3&appId=8&videoSizeCustom.width=600&videoSizeCustom.height=1200&platform=wiiu",
+    innerWidth: 400,
+    innerHeight: 800,
+    video,
+    manual: true,
+    answers: { "/_astralemu/systems.json": JSON.stringify(REAL) },
+  });
+  await flush();
+  page.timers.forEach((timer) => timer.fn());
+  // The game fills the window's height across, and the window's width caps
+  // it: 450 is longer than the 400-pixel window, so the turn keeps 400 and
+  // the across side follows the ratio.
+  const ratio = REAL.wiiu.native[1] / REAL.wiiu.native[0];
+  assert.equal(video.style.transform, "translate(-50%, -50%) rotate(90deg)");
+  assert.equal(video.style.width, Math.round(400 / ratio) + "px");
+  assert.equal(video.style.height, "400px");
+  // The remap follows the angle alone: the event's coordinates are replaced
+  // whatever the game's ratio is.
+  const event = { clientX: 112, clientY: 225 };
+  page.handlers.mousemove(event);
+  assert.equal(event.clientX, 400);
+  assert.equal(event.clientY, 387);
 });
 
 const OFFERED = {

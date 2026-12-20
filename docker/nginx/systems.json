@@ -1006,6 +1006,22 @@
    144
   ]
  },
+ "switch": {
+  "core": "ryujinx",
+  "native": [
+   1280,
+   720
+  ],
+  "scale": true
+ },
+ "switch-2": {
+  "core": "lichii",
+  "native": [
+   1280,
+   720
+  ],
+  "scale": true
+ },
  "tatung-einstein": {
   "core": "mame",
   "native": [
@@ -1160,6 +1176,14 @@
   ],
   "scale": true,
   "type": "full_screen_pointer"
+ },
+ "wiiu": {
+  "core": "cemu",
+  "native": [
+   1280,
+   720
+  ],
+  "scale": true
  },
  "wonderswan": {
   "core": "mednafen_wswan",
