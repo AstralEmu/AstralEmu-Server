@@ -52,6 +52,75 @@ html.astralemu-pending body > :not(#astralemu-fullscreen) {
   opacity: 0;
 }
 
+/* The touch gamepad: only its controls take the pointer. */
+#astralemu-pad {
+  position: fixed;
+  inset: 0;
+  z-index: 2147481000;
+  pointer-events: none;
+  opacity: 0.8;
+  color: #fff;
+  font: bold 0.75rem sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#astralemu-pad[hidden] {
+  display: none;
+}
+
+.astralemu-group,
+.astralemu-control {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+.astralemu-control {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  touch-action: none;
+  background: rgba(80, 80, 80, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.astralemu-round,
+.astralemu-cross,
+.astralemu-stick {
+  border-radius: 50%;
+}
+
+.astralemu-pill {
+  border-radius: 20px;
+}
+
+.astralemu-trigger {
+  border-radius: 8px;
+}
+
+.astralemu-cross {
+  font-size: 3rem;
+}
+
+.astralemu-control.pressed {
+  filter: brightness(1.6);
+}
+
+#astralemu-pad-toggle {
+  position: fixed;
+  right: 4rem;
+  bottom: 0;
+  z-index: 2147483000;
+  width: 3rem;
+  height: 3rem;
+  border: 0;
+  font-size: 1.5rem;
+  background: rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+  opacity: 0.4;
+}
+
 #astralemu-fullscreen:hover,
 #astralemu-fullscreen:focus-visible {
   opacity: 1;

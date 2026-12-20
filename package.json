@@ -4,9 +4,9 @@
   "private": true,
   "description": "Browser scripts injected by the stack's nginx.",
   "scripts": {
-    "format": "prettier --write docker/nginx/steam-button.js docker/nginx/romm-nav.js docker/nginx/shui-back.js docker/nginx/front.js docker/nginx/steam-screen.js tests/node",
-    "format:check": "prettier --check docker/nginx/steam-button.js docker/nginx/romm-nav.js docker/nginx/shui-back.js docker/nginx/front.js docker/nginx/steam-screen.js tests/node",
-    "lint": "eslint docker/nginx/steam-button.js docker/nginx/romm-nav.js docker/nginx/shui-back.js docker/nginx/front.js docker/nginx/steam-screen.js tests/node",
+    "format": "prettier --write docker/nginx/steam-button.js docker/nginx/romm-nav.js docker/nginx/shui-back.js docker/nginx/front.js docker/nginx/steam-screen.js docker/nginx/steam-pad.js tests/node",
+    "format:check": "prettier --check docker/nginx/steam-button.js docker/nginx/romm-nav.js docker/nginx/shui-back.js docker/nginx/front.js docker/nginx/steam-screen.js docker/nginx/steam-pad.js tests/node",
+    "lint": "eslint docker/nginx/steam-button.js docker/nginx/romm-nav.js docker/nginx/shui-back.js docker/nginx/front.js docker/nginx/steam-screen.js docker/nginx/steam-pad.js tests/node",
     "test": "c8 --include='docker/**/*.js' --reporter=text --reporter=json-summary --reporter=lcov --check-coverage --lines 100 --functions 100 --branches 100 --statements 100 node --test tests/node/*.test.js",
     "audit": "npm audit --audit-level=high"
   },

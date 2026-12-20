@@ -178,6 +178,12 @@ address it uses.
   creates in the container. Do not bind `/dev/input` into the container:
   `shinputd` owns that directory and removes every node it did not create, so
   a bind mount there stops it with "device or resource busy".
+- The stream page also plugs one standard gamepad of its own
+  (`docker/nginx/steam-pad.js`), with or without a game, so Steam always has a
+  controller, over plain http too. Its touch buttons show on touch screens and
+  portrait windows, and the button beside fullscreen toggles them. A game opened
+  from RomM draws its console's buttons (`docker/nginx/pads.json`); anything
+  else draws the whole pad.
 - Keyboard layout and WebRTC address are optional and need a file inside the
   image, because a container environment variable does not reach the services
   of the systemd that runs there. `examples/` holds ready drop-ins: copy the
