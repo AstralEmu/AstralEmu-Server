@@ -870,7 +870,9 @@ def test_rooms_without_a_file_list_nothing(play):
 
 def test_endpoint_carries_the_netplay_block(play, endpoint, tmp_path, monkeypatch):
     started = []
-    monkeypatch.setattr(play, "play", lambda *a: started.append(a))
+    monkeypatch.setattr(
+        play, "play", lambda *a, account="": started.append((*a, account))
+    )
     assert endpoint({**GAME, "netplay": {"role": "host"}}) == (202, {"ok": True})
     assert started == [
         (
@@ -884,6 +886,7 @@ def test_endpoint_carries_the_netplay_block(play, endpoint, tmp_path, monkeypatc
                 "max_players": play.NETPLAY_PLAYERS_DEFAULT,
                 "room": "",
             },
+            "",
         )
     ]
 
@@ -891,7 +894,11 @@ def test_endpoint_carries_the_netplay_block(play, endpoint, tmp_path, monkeypatc
 def test_the_request_carries_no_flags_without_netplay(play, tmp_path, monkeypatch):
     game = rom(tmp_path, "roms/snes/a.sfc")
     steps = []
-    monkeypatch.setattr(play, "check_emulator", lambda *a: steps.append(list(a)))
+    monkeypatch.setattr(
+        play,
+        "check_emulator",
+        lambda *a: steps.append(list(a)) or "retroarch.sh {rom}",
+    )
     monkeypatch.setattr(play, "play_appid", lambda vdf: 9)
     monkeypatch.setattr(play, "switch_session", lambda: None)
     monkeypatch.setattr(play, "stop_running", lambda a: None)
@@ -903,7 +910,10 @@ def test_the_request_carries_no_flags_without_netplay(play, tmp_path, monkeypatc
     )
     play.play("snes", "a.sfc")
     with open(play.REQUEST, encoding="utf-8") as handle:
-        assert json.load(handle) == {"system": "snes", "path": str(game)}
+        state = json.load(handle)
+    assert state["system"] == "snes"
+    assert state["path"] == str(game)
+    assert "netplay_flags" not in state
 
 
 def test_a_netplay_launch_records_the_room_and_flags(play, tmp_path, monkeypatch):

@@ -716,7 +716,19 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, result)
 
     def do_GET(self):
-        self.answer("GET")
+        path = urlsplit(self.path).path
+        if path == "/rooms":
+            game = dict(parse_qsl(urlsplit(self.path).query)).get("game")
+            try:
+                self.reply(200, open_rooms(game))
+            except OSError as error:
+                print(f"astralemu-play: {error}", file=sys.stderr)
+                self.reply(500, {"error": "the streaming box failed to list the rooms"})
+            return
+        if path.startswith("/retroarch/"):
+            self.answer("GET")
+        else:
+            self.reply(404, {"error": "unknown address"})
 
     def do_PUT(self):
         self.answer("PUT")
@@ -774,8 +786,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, result)
 
     def launch(self, body):
-        netplay = netplay_params(body)
-        play(*fields(body, "platform", "file"), netplay, account=self.account())
+        play(
+            *fields(body, "platform", "file"),
+            netplay_params(body),
+            account=self.account(),
+        )
 
     def display(self, body):
         set_display(*display_size(*fields(body, "width", "height")))
@@ -788,22 +803,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def screenshot(self, data):
         return menu_call("screenshot", data)
-
-    def do_GET(self):
-        path, query = (
-            urlsplit(self.path).path,
-            dict(parse_qsl(urlsplit(self.path).query)),
-        )
-        game = query.get("game")
-        if path != "/rooms":
-            self.reply(404, {"error": "unknown address"})
-            return
-        try:
-            self.reply(200, open_rooms(game))
-        except OSError as error:
-            print(f"astralemu-play: {error}", file=sys.stderr)
-            self.reply(500, {"error": "the streaming box failed to list the rooms"})
-
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
