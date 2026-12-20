@@ -96,6 +96,13 @@ if [ -n "$check" ]; then
     exit 0
 fi
 
+# Switch saves are shared between emulators: synchronised before the game starts
+# and after it exits. The home copy is used because Steam's runtime container
+# does not see /usr/local.
+if [ "$system" = switch ] && [ -x "${HOME}/.local/share/astralemu/bin/astralemu-save-sync" ]; then
+    cmd="\"\${HOME}/.local/share/astralemu/bin/astralemu-save-sync\" run -- ${cmd}"
+fi
+
 # Gaming Mode: gamescope shows the windows of the Xwayland it owns (DISPLAY=:1)
 # and keeps each at the size its client commits, so an emulator that opens a
 # Wayland surface on gamescope's own socket is displayed small and centred.

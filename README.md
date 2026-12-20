@@ -54,6 +54,7 @@ Everything lives under `./data` unless you set the `*_DIR` variables.
 | --- | --- |
 | `${ROMM_LIBRARY_DIR}/roms/<platform>` | The ROMs, shared by RomM and the emulators |
 | `${STEAM_HOME_DIR}/Emulation/{bios,saves}` | EmuDeck BIOS and save folders |
+| Switch saves | the game save is kept identical in Ryujinx and Eden around every Switch launch (`astralemu-save-sync`); a replaced copy is kept under `${STEAM_HOME_DIR}/.local/share/astralemu/save-backups` |
 | `${STEAM_GAMES_DIR}` | Steam library (`/mnt/games` in the container) |
 
 The `steam-init` one-shot service prepares the home folder owner so the

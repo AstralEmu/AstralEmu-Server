@@ -254,6 +254,7 @@ install -o "${user}" -g "${user}" -m 755 "${shim}" "${marker_dir}/bin/flatpak"
 # Same reason for the emulator rules and their dispatcher: an absolute path
 # under /usr/local or /etc does not exist inside Steam's runtime container.
 install -o "${user}" -g "${user}" -m 755 /usr/local/bin/astralemu-launch "${marker_dir}/bin/astralemu-launch"
+install -o "${user}" -g "${user}" -m 755 /usr/local/bin/astralemu-save-sync "${marker_dir}/bin/astralemu-save-sync"
 install -o "${user}" -g "${user}" -m 644 /etc/astralemu/emulators.conf "${marker_dir}/emulators.conf"
 # The runtime container also lacks libjack, which the RetroArch AppImage links
 # against ("libjack.so.0: cannot open shared object file", proven in that

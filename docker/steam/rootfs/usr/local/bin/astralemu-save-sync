@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""Keep Switch game saves identical between Ryujinx and Eden.
+
+The game's own save files are the same in both emulators, only the parent
+folders differ:
+
+  Ryujinx  <config>/bis/user/save/<save id>/{0,1}/   (ExtraData0 names the title)
+  Eden     <nand>/user/save/0000000000000000/<user>/<title id>/
+
+Usage: astralemu-save-sync [sync | run -- <command>...]
+
+'run' synchronises, starts the emulator, then synchronises again when it exits.
+The side that changed since the last synchronisation wins; when both did, the
+newest one. The replaced copy is always moved to a backup folder first.
+"""
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ACCOUNT_SAVE = 1
+DEVICE_SAVE = 3
+NO_USER = "0" * 32
+SYSTEM_SPACE = "0" * 16
+# profiles.dat: a 16 byte header, then one 200 byte record per user, id first.
+PROFILE_HEADER = 16
+PROFILE_RECORD = 200
+
+
+def warn(message):
+    print(f"astralemu-save-sync: {message}", file=sys.stderr)
+
+
+def ryujinx_saves(config):
+    """Map (title id, is device save) to the Ryujinx save folder."""
+    found = {}
+    for folder in sorted((config / "bis/user/save").glob("*")):
+        extra = folder / "ExtraData0"
+        if not extra.is_file():
+            continue
+        head = extra.read_bytes()[:33]
+        if len(head) < 33 or head[32] not in (ACCOUNT_SAVE, DEVICE_SAVE):
+            continue
+        title = f"{int.from_bytes(head[:8], 'little'):016X}"
+        key = (title, head[32] == DEVICE_SAVE)
+        if key in found:
+            warn(f"{title}: several Ryujinx users, only {found[key].name} is shared")
+            continue
+        found[key] = folder
+    return found
+
+
+def ini_value(path, key):
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            name, _, value = line.partition("=")
+            if name == key:
+                return value
+    return ""
+
+
+def eden_paths(data, settings):
+    """Return Eden's save root and current user folder name (None before first run)."""
+    nand = Path(ini_value(settings, "nand_directory") or data / "nand")
+    root = Path(ini_value(settings, "save_directory") or nand) / "user/save"
+    profiles = nand / "system/save/8000000000000010/su/avators/profiles.dat"
+    if not profiles.is_file():
+        return root, None
+    index = int(ini_value(settings, "current_user") or 0)
+    start = PROFILE_HEADER + index * PROFILE_RECORD
+    user = profiles.read_bytes()[start : start + 16]
+    if len(user) < 16 or not any(user):
+        return root, None
+    # Eden writes the 128 bit id as a number, most significant byte first.
+    return root, user[::-1].hex().upper()
+
+
+def files(folder):
+    return sorted(p for p in folder.rglob("*") if p.is_file())
+
+
+def digest(folder):
+    """Fingerprint of a save tree, empty when it holds no file."""
+    total = hashlib.sha256()
+    found = files(folder)
+    for path in found:
+        name = path.relative_to(folder).as_posix().encode()
+        total.update(name + b"\0" + hashlib.sha256(path.read_bytes()).digest())
+    return total.hexdigest() if found else ""
+
+
+def newest(folder):
+    return max(p.stat().st_mtime for p in files(folder))
+
+
+def replace(source, target, backup):
+    """Make target a copy of source; what target held is kept in backup."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    staged = target.with_name(target.name + ".sync-new")
+    if staged.exists():
+        shutil.rmtree(staged)  # left by an interrupted run
+    shutil.copytree(source, staged)
+    if target.exists():
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(target, backup)
+    staged.rename(target)
+
+
+def sync_title(name, ryujinx, eden, previous, backups):
+    """Synchronise one save and return its fingerprint."""
+    committed = ryujinx / "0"
+    current = committed if committed.is_dir() else ryujinx / "1"
+    ours, theirs = digest(current), digest(eden)
+    if ours == theirs:
+        return ours
+    if not theirs:
+        to_eden = True
+    elif not ours:
+        to_eden = False
+    elif previous in (ours, theirs):
+        to_eden = previous == theirs
+    else:
+        to_eden = newest(current) >= newest(eden)
+    stamp = time.time_ns()
+    if to_eden:
+        replace(current, eden, backups / name / f"{stamp}-eden")
+    else:
+        # 0 is the committed copy, 1 the working one: both must agree.
+        for slot in ("0", "1"):
+            replace(eden, ryujinx / slot, backups / name / f"{stamp}-ryujinx-{slot}")
+    warn(f"{name}: copied to {'Eden' if to_eden else 'Ryujinx'}")
+    return ours if to_eden else theirs
+
+
+def sync_all(env):
+    home = Path(env["HOME"])
+    config_home = Path(env.get("XDG_CONFIG_HOME") or home / ".config")
+    data_home = Path(env.get("XDG_DATA_HOME") or home / ".local/share")
+    config = Path(env.get("RYUJINX_CONFIG_DIR") or config_home / "Ryujinx")
+    root, user = eden_paths(data_home / "eden", config_home / "eden/qt-config.ini")
+    if user is None:
+        warn("Eden has no user profile yet, start it once")
+        return
+    state_dir = data_home / "astralemu"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    state_file = state_dir / "save-sync.json"
+    with (state_dir / "save-sync.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = {}
+        if state_file.is_file():
+            state = json.loads(state_file.read_text(encoding="utf-8"))
+        saves = ryujinx_saves(config)
+        for (title, device), folder in saves.items():
+            owner = NO_USER if device else user
+            name = f"{owner}/{title}"
+            eden = root / SYSTEM_SPACE / owner / title
+            state[name] = sync_title(
+                name, folder, eden, state.get(name), state_dir / "save-backups"
+            )
+        for owner in (user, NO_USER):
+            for folder in sorted((root / SYSTEM_SPACE / owner).glob("*")):
+                if (folder.name, owner == NO_USER) not in saves and digest(folder):
+                    # Ryujinx indexes its saves itself: it has to create the slot.
+                    warn(f"{folder.name}: start it once in Ryujinx to share its save")
+        staged = state_file.with_suffix(".new")
+        staged.write_text(json.dumps(state), encoding="utf-8")
+        staged.replace(state_file)
+
+
+def try_sync(env):
+    """A failed synchronisation is reported but never keeps a game from starting."""
+    try:
+        sync_all(env)
+    except (OSError, ValueError) as error:
+        warn(f"saves NOT synchronised: {error}")
+
+
+def run(command, env):
+    child = None
+
+    def forward(number, _frame):
+        if child is not None:
+            with contextlib.suppress(ProcessLookupError):
+                child.send_signal(number)
+
+    for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(number, forward)
+    try_sync(env)
+    with subprocess.Popen(command) as child:
+        code = child.wait()
+    try_sync(env)
+    return code if code >= 0 else 128 - code
+
+
+def main(argv):
+    if argv[:2] == ["run", "--"] and argv[2:]:
+        return run(argv[2:], os.environ)
+    if argv in ([], ["sync"]):
+        sync_all(os.environ)
+        return 0
+    warn("usage: astralemu-save-sync [sync | run -- <command>...]")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

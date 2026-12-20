@@ -43,6 +43,18 @@ def rom(home: Path, name: str) -> Path:
     return path
 
 
+def test_switch_games_start_through_the_save_sync(tmp_path: Path) -> None:
+    program = echo(tmp_path)
+    rules(tmp_path, str(program) + ' "{rom}"', "switch")
+    wrapper = tmp_path / ".local/share/astralemu/bin/astralemu-save-sync"
+    wrapper.parent.mkdir(parents=True)
+    wrapper.write_text('#!/bin/sh\necho synced\nshift 2\nexec "$@"\n', "utf-8")
+    wrapper.chmod(0o755)
+    game = rom(tmp_path, "Game $(x).nsp")
+    result = run(tmp_path, "switch", game)
+    assert result.stdout.splitlines() == ["synced", str(game)]
+
+
 def test_the_rule_starts_the_game_with_its_path_as_one_argument(tmp_path: Path) -> None:
     program = echo(tmp_path)
     rules(tmp_path, str(program) + ' "{rom}"')
