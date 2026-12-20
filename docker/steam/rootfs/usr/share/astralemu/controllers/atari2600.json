@@ -1,0 +1,88 @@
+{
+  "name": "Atari 2600 Joystick",
+  "has_analog": false,
+  "dual_analog": false,
+  "groups": {
+    "dpad": {
+      "grip_x": "left",
+      "grip_y": "bottom",
+      "margin_x": 2,
+      "margin_y": 15,
+      "width": 30,
+      "height": 30,
+      "elements": {
+        "UP": {
+          "retroarch": "UP",
+          "grip_x": "center",
+          "grip_y": "top",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "^"
+        },
+        "DOWN": {
+          "retroarch": "DOWN",
+          "grip_x": "center",
+          "grip_y": "bottom",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "v"
+        },
+        "LEFT": {
+          "retroarch": "LEFT",
+          "grip_x": "left",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "<"
+        },
+        "RIGHT": {
+          "retroarch": "RIGHT",
+          "grip_x": "right",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": ">"
+        }
+      }
+    },
+    "actions": {
+      "grip_x": "right",
+      "grip_y": "bottom",
+      "margin_x": 5,
+      "margin_y": 15,
+      "width": 20,
+      "height": 20,
+      "elements": {
+        "FIRE": {
+          "retroarch": "B",
+          "grip_x": "center",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 100,
+          "height": 100,
+          "label": "FIRE",
+          "color": "#c41e3a"
+        }
+      }
+    }
+  },
+  "default_mapping": {
+    "buttons": {
+      "0": "FIRE",
+      "12": "UP",
+      "13": "DOWN",
+      "14": "LEFT",
+      "15": "RIGHT"
+    },
+    "axes": {}
+  }
+}

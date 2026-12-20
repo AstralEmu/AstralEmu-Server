@@ -52,6 +52,20 @@ const ALL = {
   ],
   states: [{ id: 4, file_name: "a.state" }],
   rom_id: 3,
+  controls: { platform: "snes", core: "snes9x" },
+};
+
+const PROFILE = {
+  name: "SNES Controller",
+  groups: {
+    dpad: {
+      elements: {
+        UP: { label: "^", retroarch: "UP" },
+        A: { label: "A", retroarch: "A" },
+      },
+    },
+  },
+  default_mapping: { buttons: { 12: "UP", 0: "A" }, axes: {} },
 };
 
 function load(options = {}) {
@@ -63,6 +77,9 @@ function load(options = {}) {
     video = null,
     rotatable = null,
     stored = null,
+    profiles = null,
+    pads = null,
+    mapping2 = null,
   } = options;
   const body = element("body");
   const root = element("html");
@@ -70,14 +87,30 @@ function load(options = {}) {
     root.setAttribute("data-astralemu-rotatable", rotatable);
   }
   const media = [{ volume: 1 }];
-  const state = { posts: [], listeners: {}, events: [], left: [], stored: {} };
+  const state = {
+    posts: [],
+    listeners: {},
+    windowListeners: {},
+    events: [],
+    left: [],
+    stored: {},
+    frames: [],
+  };
   if (stored) {
     state.stored["astralemu-volume"] = stored;
   }
+  state.pad = pads === -1 ? "none" : pads;
   const document = {
     readyState,
     body,
     documentElement: root,
+    getElementById: (id) => {
+      const walk = (node) =>
+        node.id === id ? node : node.children.map(walk).find(Boolean);
+      return walk(body);
+    },
+    removeEventListener: () => {},
+
     createElement: (tag) => {
       const node = element(tag);
       if (tag === "canvas") {
@@ -96,6 +129,19 @@ function load(options = {}) {
     location: { pathname },
     innerWidth: 400,
     innerHeight: 800,
+    navigator: {
+      getGamepads: () =>
+        state.pad === "none" ? null : state.pad ? [state.pad] : [],
+    },
+    requestAnimationFrame: (callback) => {
+      state.frames.push(callback);
+      return state.frames.length;
+    },
+    cancelAnimationFrame: (id) => state.frames.splice(id - 1, 1),
+    addEventListener: (name, handler) => {
+      state.windowListeners[name] = handler;
+    },
+    removeEventListener: () => {},
     localStorage: {
       getItem: (name) => state.stored[name] ?? null,
       setItem: (name, value) => {
@@ -108,14 +154,25 @@ function load(options = {}) {
   const fetch = (url, init) => {
     state.posts.push({ url, init });
     const sent = url === "/_astralemu/menu" ? JSON.parse(init.body) : {};
-    const refused = failure && (failure.on || sent.action) === sent.action;
+    const refused =
+      failure &&
+      (failure.on || sent.action || "profile") ===
+        (sent.action || (url.includes("controllers") ? "profile" : "mapping"));
+    const bodyJSON = refused
+      ? failure.body
+      : sent.action === "describe"
+        ? describe
+        : url === "/_astralemu/retroarch/controllers/snes"
+          ? profiles
+          : url === "/_astralemu/retroarch/settings/snes9x/button-mapping"
+            ? mapping2 === undefined
+              ? { buttons: { 0: "A", 12: "UP" }, axes: {} }
+              : mapping2
+            : {};
     return Promise.resolve({
       ok: !refused,
-      status: 409,
-      json: () =>
-        Promise.resolve(
-          refused ? failure.body : sent.action === "describe" ? describe : {},
-        ),
+      status: refused ? 409 : 200,
+      json: () => Promise.resolve(bodyJSON),
     });
   };
   class CustomEvent {
@@ -231,6 +288,199 @@ test("rotate asks the screen script to turn", async () => {
   const page = await opened({ rotatable: "1" });
   page.button("Rotate picture").fire("click");
   assert.deepEqual(page.state.events, ["astralemu-rotate"]);
+});
+
+test("a non-RetroArch game offers no controls", async () => {
+  const page = await opened({
+    describe: { ...ALL, controls: null },
+  });
+  assert.equal(page.button("Controls").hidden, true);
+});
+
+const ask = {
+  key: "a",
+  code: "KeyA",
+  preventDefault() {},
+  stopPropagation() {},
+};
+
+test("the controls dialog maps, saves and resets", async () => {
+  const page = await opened({ profiles: PROFILE });
+  page.button("Controls").fire("click");
+  await flush();
+  assert.deepEqual(
+    page.state.posts[1].url,
+    "/_astralemu/retroarch/controllers/snes",
+  );
+  assert.deepEqual(
+    page.state.posts[2].url,
+    "/_astralemu/retroarch/settings/snes9x/button-mapping",
+  );
+  const list = page.find("astralemu-menu-remap");
+  assert.equal(list.hidden, false);
+  const rows = list.children;
+  assert.equal(rows.length, 2);
+  const row = (name) => rows.find((r) => r.children[1].textContent === name);
+  assert.equal(row("A").children[3].textContent, "Map");
+  // The saved mapping arrives in the fork's own body shape.
+  assert.equal(row("A").children[2].textContent, "Pad B");
+  assert.equal(row("UP").children[2].textContent, "Pad UP");
+  assert.equal(page.find("astralemu-menu-save").hidden, false);
+  assert.equal(page.find("astralemu-menu-reset").hidden, false);
+  // Mapping by keyboard takes the fork's kb:<code> shape.
+  row("UP").children[3].fire("click");
+  page.state.listeners.keydown(ask);
+  assert.equal(row("UP").children[2].textContent, "Key KeyA");
+  page.find("astralemu-menu-save").fire("click");
+  await flush();
+  const put = page.state.posts[page.state.posts.length - 1];
+  assert.equal(put.init.method, "PUT");
+  assert.deepEqual(JSON.parse(put.init.body).buttons, {
+    0: "A",
+    "kb:KeyA": "UP",
+  });
+  assert.equal(page.find("astralemu-menu").hidden, true);
+  assert.match(said(page), /next start/);
+  // Reset puts the profile's defaults back in the tables.
+  page.find("astralemu-menu-button").fire("click");
+  page.button("Controls").fire("click");
+  await flush();
+  page.find("astralemu-menu-reset").fire("click");
+  const list2 = page.find("astralemu-menu-remap");
+  const row2 = (name) =>
+    list2.children.find((r) => r.children[1].textContent === name);
+  assert.equal(row2("A").children[2].textContent, "Pad B");
+  row2("A").children[4].fire("click");
+  assert.equal(row2("A").children[2].textContent, "");
+});
+
+test("a gamepad button maps by its standard name", async () => {
+  const page = await opened({
+    profiles: PROFILE,
+    pads: {
+      connected: true,
+      buttons: [{ pressed: false }, { pressed: false }],
+    },
+  });
+  page.button("Controls").fire("click");
+  await flush();
+  const list = page.find("astralemu-menu-remap");
+  const row = (name) =>
+    list.children.find((r) => r.children[1].textContent === name);
+  row("UP").children[3].fire("click");
+  assert.equal(said(page), "Press a button or key for UP");
+  // Nothing pressed while it waits: the frame goes on, nothing is written.
+  page.state.frames.shift()();
+  assert.equal(said(page), "Press a button or key for UP");
+  // A pressed standard B (index 0) maps on its standard name.
+  page.state.pad.buttons[0].pressed = true;
+  page.state.frames.shift()();
+  assert.equal(row("UP").children[2].textContent, "Pad B");
+  assert.equal(said(page), "");
+  // Escape gives up without writing anything.
+  row("UP").children[3].fire("click");
+  page.state.listeners.keydown({ key: "Escape" });
+  assert.equal(said(page), "");
+  assert.equal(page.state.frames.length, 0);
+});
+
+test("a refused profile is reported", async () => {
+  const page = await opened({
+    failure: { on: "profile", body: { error: "unknown platform" } },
+    profiles: PROFILE,
+  });
+  page.button("Controls").fire("click");
+  await flush();
+  assert.equal(said(page), "unknown platform");
+});
+
+test("a modifier key alone maps nothing", async () => {
+  const page = await opened({
+    profiles: PROFILE,
+    pads: {
+      connected: true,
+      buttons: [{ pressed: false }, { pressed: false }],
+    },
+  });
+  page.button("Controls").fire("click");
+  await flush();
+  page
+    .find("astralemu-menu-remap")
+    .children.find((r) => r.children[1].textContent === "UP")
+    .children[3].fire("click");
+  page.state.frames[0]();
+  page.state.listeners.keydown({
+    key: "Shift",
+    preventDefault() {},
+    stopPropagation() {},
+  });
+  assert.equal(said(page), "Press a button or key for UP");
+  // The frame queued while waiting is left harmless once the mapping is set.
+  page.state.pad.buttons[0].pressed = true;
+  page.state.frames[0]();
+  page.state.frames.shift()();
+  assert.equal(said(page), "");
+});
+
+test("no saved mapping starts from the profile defaults", async () => {
+  const page = await opened({ profiles: PROFILE, mapping: null });
+  page.button("Controls").fire("click");
+  await flush();
+  const row = page
+    .find("astralemu-menu-remap")
+    .children.find((r) => r.children[1].textContent === "A");
+  assert.equal(row.children[2].textContent, "Pad B");
+});
+
+// The settings answer, or its absence, of one save slot.
+test("the dialog speaks the fork's legacy and edge shapes", async () => {
+  // A saved index no standard pad has is shown as its number.
+  const page = await opened({
+    profiles: PROFILE,
+    mapping2: { buttons: { 17: "A", "gp:40": "UP" }, axes: {} },
+  });
+  page.button("Controls").fire("click");
+  await flush();
+  const row = page
+    .find("astralemu-menu-remap")
+    .children.find((r) => r.children[1].textContent === "A");
+  const rowUp = page
+    .find("astralemu-menu-remap")
+    .children.find((r) => r.children[1].textContent === "UP");
+  assert.equal(row.children[2].textContent, "Pad 17");
+  assert.equal(rowUp.children[2].textContent, "Pad 40");
+  // A browser before its first gamepad query reports no list at all.
+  const waiting = await opened({
+    profiles: PROFILE,
+    pads: -1,
+  });
+  waiting.button("Controls").fire("click");
+  await flush();
+  waiting
+    .find("astralemu-menu-remap")
+    .children.find((r) => r.children[1].textContent === "UP")
+    .children[3].fire("click");
+  assert.equal(said(waiting), "Press a button or key for UP");
+  waiting.state.frames.shift()();
+  assert.equal(said(waiting), "Press a button or key for UP");
+  // A gamepad arriving later is seen on the next frame.
+  waiting.state.pad = { connected: true, buttons: [{ pressed: true }] };
+  waiting.state.windowListeners.gamepadconnected();
+  waiting.state.frames.shift()();
+  assert.equal(
+    waiting
+      .find("astralemu-menu-remap")
+      .children.find((r) => r.children[1].textContent === "UP").children[2]
+      .textContent,
+    "Pad B",
+  );
+});
+
+test("the door answers the settings without an account of its own", async () => {
+  const page = await opened({ profiles: PROFILE });
+  page.button("Controls").fire("click");
+  await flush();
+  assert.equal(page.state.posts[2].init.body, undefined);
 });
 
 test("the volume is this device's own and kept", () => {

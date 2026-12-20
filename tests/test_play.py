@@ -403,6 +403,7 @@ def test_play_runs_the_steps_in_order(
             "emulator": "",
             "retroarch": False,
             "appid": 9,
+            "remap": None,
         }
 
 
@@ -486,10 +487,10 @@ GAME = {"platform": "snes", "file": "a.sfc"}
 def test_endpoint_starts_the_game(
     play: Any, endpoint: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    started: list[tuple[str, str]] = []
-    monkeypatch.setattr(play, "play", lambda *a: started.append(a))
-    assert endpoint(GAME) == (202, {"ok": True})
-    assert started == [("snes", "a.sfc")]
+    started: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(play, "play", lambda *a, account: started.append((*a, account)))
+    assert endpoint(GAME, X_Astralemu_Account="7") == (202, {"ok": True})
+    assert started == [("snes", "a.sfc", "7")]
 
 
 @pytest.mark.parametrize(
@@ -522,7 +523,7 @@ def test_endpoint_address_length_and_failures(
     # under the full suite's load), which says nothing about the endpoint.
     assert endpoint("", Content_Length="abc")[0] == 400
 
-    def fail(*args: Any) -> None:
+    def fail(*args: Any, **kwargs: Any) -> None:
         raise OSError("disk")
 
     monkeypatch.setattr(play, "play", fail)
@@ -705,6 +706,14 @@ def test_the_shortcut_starts_the_requested_game(
     play.main([])
     launcher = str(BINARIES / "astralemu-launch")
     assert executed == [(launcher, [launcher, "snes", "/r/a b.sfc"])]
+    assert "ASTRALEMU_REMAP_CONFIG" not in os.environ
+    Path(play.REQUEST).write_text(
+        json.dumps({"system": "snes", "path": "/r/a", "remap": "/s/retroarch.cfg"}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("ASTRALEMU_REMAP_CONFIG", "stale")
+    play.main([])
+    assert os.environ["ASTRALEMU_REMAP_CONFIG"] == "/s/retroarch.cfg"
 
 
 def test_the_script_exits_with_the_result(

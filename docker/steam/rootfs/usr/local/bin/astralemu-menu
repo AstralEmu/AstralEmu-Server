@@ -92,6 +92,13 @@ def describe(play, sync, game):
         "actions": actions,
         "states": states_of(sync, rom) if retroarch else [],
         "rom_id": rom["id"] if rom else None,
+        # What the controls dialog needs (the fork's ControllerMappingDialog):
+        # a mapping is per RetroArch core, its profile per platform.
+        "controls": (
+            {"platform": game.get("platform"), "core": game.get("emulator")}
+            if retroarch
+            else None
+        ),
     }
 
 
