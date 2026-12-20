@@ -470,7 +470,28 @@ def open_steam(appid):
     threading.Thread(target=hand_off.wait, daemon=True).start()
 
 
-def play(platform, name, netplay=None):
+def retroarch_dir():
+    return setting(
+        "ASTRALEMU_RETROARCH_DIR",
+        os.path.join(HOME, ".var/app/org.libretro.RetroArch/config/retroarch"),
+    )
+
+
+def remap_config(account, emulator, platforms):
+    """The session config of the account's button mapping. A mapping that
+    cannot be applied is reported and never stops the launch."""
+    if not account:
+        return None
+    try:
+        return load_tool("astralemu-remap").prepare(
+            STATE, retroarch_dir(), account, emulator, platforms
+        )
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print("astralemu-play: button mapping skipped (%s)" % error, file=sys.stderr)
+        return None
+
+
+def play(platform, name, netplay=None, account=""):
     system, path = resolve_game(platform, name)
     command = check_emulator(system, path)
     emulator = emulator_from(command)
@@ -499,6 +520,10 @@ def play(platform, name, netplay=None):
         request = {"system": system, "path": path}
         if flags:
             request["netplay_flags"] = flags
+        retroarch = RETROARCH_CMD.search(command) is not None
+        remap = (
+            remap_config(account, emulator, (platform, system)) if retroarch else None
+        )
         with open(REQUEST + ".tmp", "w", encoding="utf-8") as handle:
             # The end of the session (astralemu-save-end, the Sunshine undo)
             # reads what is written here: the app id, the emulator and
@@ -511,8 +536,9 @@ def play(platform, name, netplay=None):
                     "platform": platform,
                     "name": name,
                     "emulator": emulator,
-                    "retroarch": RETROARCH_CMD.search(command) is not None,
+                    "retroarch": retroarch,
                     "appid": appid,
+                    "remap": remap,
                 }
             )
             json.dump(request, handle)
@@ -622,6 +648,82 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def account(self):
+        """The RomM account id the front door read from the session; only the
+        door reaches this socket, and it always overwrites the header."""
+        return self.headers.get("X-Astralemu-Account", "")
+
+    def same_origin(self):
+        origin = urlsplit(self.headers.get("Origin", "")).netloc
+        if not origin or origin != self.headers.get("Host"):
+            raise PlayError(403, "cross-site request refused")
+
+    def retroarch_api(self, method, body=None):
+        """The fork's controller profile and button mapping endpoints."""
+        remap = load_tool("astralemu-remap")
+        parts = urlsplit(self.path).path.strip("/").split("/")
+        if method == "GET" and parts == ["retroarch", "controllers"]:
+            return remap.list_profiles()
+        if method == "GET" and parts[:2] == ["retroarch", "controllers"]:
+            found = remap.profile(parts[2]) if len(parts) == 3 else None
+            if found is None:
+                raise PlayError(404, "no controller profile for this platform")
+            return found
+        if (
+            len(parts) != 4
+            or parts[:2] != ["retroarch", "settings"]
+            or parts[3] != "button-mapping"
+        ):
+            raise PlayError(404, "unknown address")
+        where = (STATE, self.account(), parts[2])
+        try:
+            if method == "PUT":
+                return remap.save(*where, body)
+            if method == "DELETE":
+                remap.delete(*where)
+                return {"status": "ok", "message": "Button mapping reset to default"}
+            return remap.load(*where)
+        except ValueError as error:
+            raise PlayError(400, str(error)) from error
+
+    def answer(self, method):
+        """GET, PUT and DELETE of the RetroArch settings."""
+        length = self.headers.get("Content-Length", "")
+        declared = int(length) if length.isdigit() else 0
+        raw = self.rfile.read(declared) if 0 < declared <= 65536 else b""
+        try:
+            body = None
+            if method != "GET":
+                self.same_origin()
+            if method == "PUT":
+                if self.headers.get("Content-Type", "").split(";")[0] != (
+                    "application/json"
+                ):
+                    raise PlayError(400, "a application/json body is expected")
+                if not length.isdigit() or declared > 4096:
+                    raise PlayError(400, "invalid request size")
+                try:
+                    body = json.loads(raw)
+                except ValueError as error:
+                    raise PlayError(400, "invalid request") from error
+            result = self.retroarch_api(method, body)
+        except PlayError as error:
+            self.reply(error.status, {"error": str(error)})
+        except OSError as error:
+            print("astralemu-play: %s" % error, file=sys.stderr)
+            self.reply(500, {"error": "the streaming box could not use its settings"})
+        else:
+            self.reply(200, result)
+
+    def do_GET(self):
+        self.answer("GET")
+
+    def do_PUT(self):
+        self.answer("PUT")
+
+    def do_DELETE(self):
+        self.answer("DELETE")
+
     def do_POST(self):
         # The whole body is read before anything is judged: answering a request
         # whose body is still on the wire resets the connection, and the visitor
@@ -647,9 +749,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise PlayError(404, "unknown address")
             # A page of another site cannot send a JSON or PNG body without the
             # browser asking first, and its Origin is not ours.
-            origin = urlsplit(self.headers.get("Origin", "")).netloc
-            if not origin or origin != self.headers.get("Host"):
-                raise PlayError(403, "cross-site request refused")
+            self.same_origin()
             if self.headers.get("Content-Type", "").split(";")[0] != kind:
                 raise PlayError(400, "a %s body is expected" % kind)
             if not length.isdigit() or declared > limit:
@@ -675,7 +775,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def launch(self, body):
         netplay = netplay_params(body)
-        play(*fields(body, "platform", "file"), netplay)
+        play(*fields(body, "platform", "file"), netplay, account=self.account())
 
     def display(self, body):
         set_display(*display_size(*fields(body, "width", "height")))
@@ -813,6 +913,10 @@ def run_requested():
     environment = dict(os.environ)
     if request.get("netplay_flags"):
         environment["ASTRALEMU_NETPLAY_FLAGS"] = request["netplay_flags"]
+    if request.get("remap"):
+        environment["ASTRALEMU_REMAP_CONFIG"] = request["remap"]
+    else:
+        environment.pop("ASTRALEMU_REMAP_CONFIG", None)
     os.execve(launcher, [launcher, system, path], environment)
 
 

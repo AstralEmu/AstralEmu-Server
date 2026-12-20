@@ -168,6 +168,7 @@ def test_a_retroarch_game_offers_everything(menu: Any, tmp_path: Path) -> None:
     assert found["rom_id"] == 3
     assert [s["file_name"] for s in found["states"]] == ["new", "old"]
     assert "load_state" in found["actions"] and "screenshot" in found["actions"]
+    assert found["controls"] == {"platform": "snes", "core": "snes9x"}
 
 
 @pytest.mark.parametrize("rom", [None, {"id": "x"}, "off"])
@@ -183,6 +184,7 @@ def test_without_a_romm_record_nothing_romm_is_offered(
         "actions": ["pause", "restart", "save_quit", "exit"],
         "states": [],
         "rom_id": None,
+        "controls": None,
     }
 
 

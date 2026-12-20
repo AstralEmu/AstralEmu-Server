@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Per-account button mapping of RetroArch cores, the RomM fork's feature.
+
+The fork stored one mapping per account and core and applied it in its browser
+player. Here the game runs in RetroArch on the streaming box, so a mapping is
+compiled at launch into a RetroArch remap file, the emulator's own per-core
+mechanism. Steam Input cannot carry it: every game of every console starts
+through one single Steam shortcut, so one layout would serve them all.
+
+The owner's remap files are never written: the launch points RetroArch at a
+generated copy of the remap folder that holds the account's mapping on top.
+"""
+
+import json
+import os
+import re
+import shutil
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+# RetroPad button numbers of the libretro API.
+RETROPAD = (
+    "B", "Y", "SELECT", "START", "UP", "DOWN", "LEFT", "RIGHT",
+    "A", "X", "L", "R", "L2", "R2", "L3", "R3",
+)
+# The browser's standard gamepad buttons, in its order, as RetroPad buttons.
+BROWSER_PAD = (
+    "B", "A", "Y", "X", "L", "R", "L2", "R2",
+    "SELECT", "START", "L3", "R3", "UP", "DOWN", "LEFT", "RIGHT",
+)
+# Browser key codes (KeyboardEvent.code) that RetroArch names differently.
+KEYS = {
+    "ArrowUp": "up", "ArrowDown": "down", "ArrowLeft": "left",
+    "ArrowRight": "right", "Enter": "enter", "Space": "space",
+    "Tab": "tab", "Backspace": "backspace", "ShiftLeft": "shift",
+    "ShiftRight": "rshift", "ControlLeft": "ctrl", "ControlRight": "rctrl",
+    "AltLeft": "alt", "AltRight": "ralt",
+}
+NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+ACCOUNT = re.compile(r"[0-9]{1,18}")
+INPUT = re.compile(r"(gp:)?[0-9]{1,2}|kb:[A-Za-z0-9]{1,24}")
+LABEL = re.compile(r"[A-Za-z0-9_+-]{1,24}")
+
+
+def profiles_dir():
+    return os.environ.get(
+        "ASTRALEMU_CONTROLLERS_DIR",
+        os.path.join(HERE, "../../share/astralemu/controllers"),
+    )
+
+
+def list_profiles():
+    return sorted(
+        name[: -len(".json")]
+        for name in os.listdir(profiles_dir())
+        if name.endswith(".json")
+    )
+
+
+def profile(platform):
+    """The controller profile of a platform, None when there is none."""
+    if not NAME.fullmatch(platform):
+        return None
+    try:
+        with open(
+            os.path.join(profiles_dir(), platform + ".json"), encoding="utf-8"
+        ) as handle:
+            return json.load(handle)
+    except FileNotFoundError:
+        return None
+
+
+def mapping_path(state, account, core):
+    """Where one account's mapping of one core lives; both names are checked."""
+    if not ACCOUNT.fullmatch(account) or not NAME.fullmatch(core):
+        raise ValueError("invalid account or core")
+    return os.path.join(state, "button-mappings", account, core + ".json")
+
+
+def load(state, account, core):
+    try:
+        with open(mapping_path(state, account, core), encoding="utf-8") as handle:
+            return json.load(handle)
+    except FileNotFoundError:
+        return None
+
+
+def checked(body):
+    """The fork's ButtonMapping shape: two tables of short strings."""
+    if not isinstance(body, dict):
+        raise ValueError("invalid mapping")
+    result = {}
+    for part, key_shape in (("buttons", INPUT), ("axes", INPUT)):
+        table = body.get(part, {})
+        if not isinstance(table, dict) or len(table) > 64:
+            raise ValueError("invalid mapping")
+        for key, value in table.items():
+            if not key_shape.fullmatch(key) or not (
+                isinstance(value, str) and LABEL.fullmatch(value)
+            ):
+                raise ValueError("invalid mapping")
+        result[part] = table
+    return result
+
+
+def save(state, account, core, body):
+    mapping = checked(body)
+    path = mapping_path(state, account, core)
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as handle:
+        json.dump(mapping, handle)
+    os.replace(path + ".tmp", path)
+    return mapping
+
+
+def delete(state, account, core):
+    try:
+        os.unlink(mapping_path(state, account, core))
+    except FileNotFoundError:
+        pass
+
+
+def key_name(code):
+    """The RetroArch name of a browser key, None when it has none here."""
+    if len(code) == 4 and code.startswith("Key"):
+        return code[3].lower()
+    if len(code) == 6 and code.startswith("Digit"):
+        return "num" + code[5]
+    return KEYS.get(code)
+
+
+def targets(mapping, platforms):
+    """(gamepad, keyboard) tables of the mapping: RetroPad source button, or
+    key name, to the RetroPad button the core receives."""
+    elements = {}
+    console = set()
+    for platform in platforms:
+        found = profile(platform)
+        if found:
+            for group in found["groups"].values():
+                for name, element in group["elements"].items():
+                    elements[name] = element.get("retroarch", name)
+            for name in found["default_mapping"]["buttons"].values():
+                console.add(elements.get(name, name))
+            break
+    pad, keys = {}, {}
+    for source, name in mapping["buttons"].items():
+        target = elements.get(name, name)
+        if target not in RETROPAD:
+            continue
+        kind, _, value = source.rpartition(":")
+        if kind == "kb":
+            key = key_name(value)
+            if key:
+                keys[key] = target
+        elif int(value) < len(BROWSER_PAD):
+            pad[BROWSER_PAD[int(value)]] = target
+    # A button of the console the account left unmapped does nothing, as in
+    # the fork. A mapping made of keys only leaves the gamepad alone.
+    if pad:
+        for button in console:
+            pad.setdefault(button, None)
+    return pad, keys
+
+
+def quoted_values(path):
+    """The key = "value" lines of a RetroArch file, {} when it is missing."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+    except FileNotFoundError:
+        return {}
+    return dict(re.findall(r'^(\w+)\s*=\s*"([^"\n]*)"', text, re.MULTILINE))
+
+
+def prepare(state, retroarch, account, core, platforms):
+    """Write the session's remap folder and config; the config's path, or
+    None when this account has no mapping for this core."""
+    mapping = load(state, account, core)
+    if not mapping:
+        return None
+    pad, keys = targets(mapping, platforms)
+    if not pad and not keys:
+        return None
+    settings = quoted_values(os.path.join(retroarch, "retroarch.cfg"))
+    info = settings.get("libretro_info_path") or os.path.join(retroarch, "info")
+    # RetroArch names a core's remap folder after the name the core reports,
+    # which its info file carries.
+    library = quoted_values(
+        os.path.join(os.path.expanduser(info), core + "_libretro.info")
+    ).get("corename")
+    if not library or os.path.basename(library) != library:
+        return None
+    owner = os.path.expanduser(
+        settings.get("input_remapping_directory")
+        or os.path.join(retroarch, "config/remaps")
+    )
+    session = os.path.join(state, "remap-session")
+    remaps = os.path.join(session, "remaps")
+    shutil.rmtree(session, ignore_errors=True)
+    if os.path.isdir(owner):
+        shutil.copytree(owner, remaps)
+    remap = os.path.join(remaps, library, library + ".rmp")
+    os.makedirs(os.path.dirname(remap), exist_ok=True)
+    values = quoted_values(remap)
+    for source, target in pad.items():
+        number = -1 if target is None else RETROPAD.index(target)
+        values["input_player1_btn_" + source.lower()] = str(number)
+    with open(remap, "w", encoding="utf-8") as handle:
+        handle.writelines('%s = "%s"\n' % pair for pair in sorted(values.items()))
+    config = os.path.join(session, "retroarch.cfg")
+    with open(config, "w", encoding="utf-8") as handle:
+        handle.write('input_remapping_directory = "%s"\n' % remaps)
+        handle.write('auto_remaps_enable = "true"\n')
+        handle.write('remap_save_on_exit = "false"\n')
+        for key, target in keys.items():
+            handle.write('input_player1_%s = "%s"\n' % (target.lower(), key))
+    return config

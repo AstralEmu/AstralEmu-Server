@@ -9,12 +9,12 @@ LAUNCH = ROOT / "docker/steam/rootfs/usr/local/bin/astralemu-launch"
 
 
 def run(
-    home: Path, system: str, rom: Path, *options: str
+    home: Path, system: str, rom: Path, *options: str, **env: str
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [str(LAUNCH), *options, system, str(rom)],
         cwd=home,
-        env={"HOME": str(home), "PATH": os.environ["PATH"]},
+        env={"HOME": str(home), "PATH": os.environ["PATH"], **env},
         capture_output=True,
         text=True,
         check=False,
@@ -94,6 +94,20 @@ def test_the_retroarch_session_overlay_is_appended(tmp_path: Path) -> None:
     result = run(tmp_path, "snes", game)
     assert result.returncode == 0
     assert f"--appendconfig={overlay}" in result.stdout
+
+
+def test_the_button_mapping_joins_the_overlay(tmp_path: Path) -> None:
+    program = echo(tmp_path)
+    rules(tmp_path, str(program) + ' -L /cores/snes9x_libretro.so "{rom}"')
+    overlay = tmp_path / ".local/share/astralemu/retroarch-session.cfg"
+    overlay.parent.mkdir(parents=True, exist_ok=True)
+    overlay.write_text('network_cmd_enable = "true"\n', encoding="utf-8")
+    remap = tmp_path / "remap.cfg"
+    remap.write_text('auto_remaps_enable = "true"\n', encoding="utf-8")
+    game = rom(tmp_path, "Game.sfc")
+    result = run(tmp_path, "snes", game, ASTRALEMU_REMAP_CONFIG=str(remap))
+    assert result.returncode == 0, result.stderr
+    assert f"--appendconfig={overlay}|{remap}" in result.stdout
 
 
 def test_a_launch_without_the_overlay_runs_unchanged(tmp_path: Path) -> None:
