@@ -176,6 +176,22 @@ if [ -n "$gamescope" ] && [ -n "${SteamAppId:-}" ] && command -v xprop >/dev/nul
     raise_own_app &
 fi
 
+# A netplay launch adds the flags the play endpoint validated
+# (ASTRALEMU_NETPLAY_FLAGS, set from the play request next to the game):
+# host or connect, port, nick, config with the room's password and player
+# count. They join only a RetroArch command, and every character is checked
+# here again: the flags are data, never a command of their own.
+netplay_flags=${ASTRALEMU_NETPLAY_FLAGS:-}
+if [ -n "$netplay_flags" ]; then
+    case $cmd in *retroarch*) ;; *) netplay_flags= ;; esac
+    # The class goes through a variable: bash refuses to parse the space
+    # inside the bracket expression directly in a case pattern (measured).
+    netplay_bad="*[!A-Za-z0-9.:/_ -]*"
+    case $netplay_flags in
+        $netplay_bad) netplay_flags= ;;
+    esac
+fi
+
 client=${HOME}/.local/share/Steam/steamrt64/pv-runtime/steam-runtime-steamrt/bin/steam-runtime-launch-client
 # "container" programs work inside Steam's runtime container: staying there
 # keeps the game in Steam's own process group, so its window lands in gamescope
@@ -213,7 +229,7 @@ if [ "${container:-}" = pressure-vessel ] && [ "$where" = host ] && [ -x "$clien
         --pass-env=HOME --pass-env=DISPLAY --pass-env=WAYLAND_DISPLAY \
         --pass-env=XDG_RUNTIME_DIR --pass-env=DBUS_SESSION_BUS_ADDRESS \
         --pass-env=APPIMAGE_EXTRACT_AND_RUN --pass-env=ASTRALEMU_ROM \
-        --pass-env-matching=Steam* \
-        -- sh -c "${wrapper}exec ${cmd}"
+        --pass-env-matching=Steam* --pass-env=ASTRALEMU_NETPLAY_FLAGS \
+        -- sh -c "${wrapper}exec ${cmd}${netplay_flags:+ ${netplay_flags}}"
 fi
-exec sh -c "$cmd"
+exec sh -c "${cmd}${netplay_flags:+ ${netplay_flags}}"
