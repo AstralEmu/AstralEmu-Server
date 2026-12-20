@@ -14,7 +14,13 @@
    480
   ],
   "scale": true,
-  "type": "dual_screen"
+  "type": "dual_screen",
+  "white_zone": {
+   "top": 0.5,
+   "bottom": 0,
+   "left": 0.1,
+   "right": 0.1
+  }
  },
  "64dd": {
   "core": "mupen64plus_next",
@@ -610,7 +616,13 @@
    256,
    384
   ],
-  "type": "dual_screen"
+  "type": "dual_screen",
+  "white_zone": {
+   "top": 0.5,
+   "bottom": 0,
+   "left": 0,
+   "right": 0
+  }
  },
  "neo-geo-cd": {
   "core": "fbneo",
