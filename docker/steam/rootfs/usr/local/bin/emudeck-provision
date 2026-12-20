@@ -13,13 +13,18 @@ marker="${folder}/.provisioned-v${EMUDECK_PROVISION_VERSION:-2}"
 url="${EMUDECK_BACKEND_URL:-https://github.com/dragoonDorise/EmuDeck.git}"
 # ryujinx is the key EmuDeck keeps, but its installer now downloads
 # Ryubing Canary from git.ryujinx.app (backend functions/EmuScripts/emuDeckRyujinx.sh).
-emulators="${EMUDECK_EMULATORS:-ra azahar melonds mgba dolphin duckstation pcsx2 ppsspp ryujinx cemu}"
+emulators="${EMUDECK_EMULATORS:-ra azahar melonds mgba dolphin duckstation pcsx2 ppsspp ryujinx cemu eden}"
 # Emulators added to the list after a home was first provisioned: running the
 # whole setup again would reset every other emulator's configuration, so each
 # of these init functions runs once, on its own marker. Cemu is native here
 # (an AppImage reading ~/.config/Cemu): measured, without its init there was
 # no settings.xml at all.
-late_inits="${EMUDECK_LATE_INITS-Cemu_init}"
+# Lichii (Switch 2) gets no EmuDeck script upstream (measured: none in
+# dragoonDorise/EmuDeck beta); but Lichii is Eden's codebase carrying its own
+# dirs (zortos293/Lichii src/common/fs/fs_paths.h: EDEN_DIR "lichii"), so the
+# config EmuDeck wrote for Eden is also Lichii's config. Defined below, it runs
+# once like the others, on its own marker.
+late_inits="${EMUDECK_LATE_INITS-Cemu_init astralemu_lichii_config}"
 wait_seconds="${EMUDECK_WAIT_STEAM_SECONDS:-600}"
 
 # flatpak --user needs the user session bus, and EmuDeck configures Steam
@@ -27,6 +32,27 @@ wait_seconds="${EMUDECK_WAIT_STEAM_SECONDS:-600}"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR}/bus}"
 
+# The init EmuDeck cannot run: no Lichii script exists upstream. Lichii is
+# Eden's codebase with its own directories (src/common/fs/fs_paths.h:
+# EDEN_DIR "lichii"; config = XDG_CONFIG_HOME/lichii per
+# frontend_common/config.cpp), so the configuration EmuDeck wrote for Eden
+# transfers: the Eden qt-config.ini copied into Lichii's config dir, Eden's
+# base dirs moved to Lichii's. An existing Lichii config is never replaced
+# (Lichii wrote it), and a missing Eden config leaves everything alone:
+# the gap is Eden's, not Lichii's, to fill.
+astralemu_lichii_config() {
+    local src="${home}/.config/eden/qt-config.ini"
+    local dst="${home}/.config/lichii/qt-config.ini"
+    if [[ ! -r "${src}" ]]; then
+        echo "emudeck-provision: astralemu_lichii_config has no EmuDeck Eden config at ${src}" >&2
+        return 0
+    fi
+    if [[ -e "${dst}" ]]; then
+        return 0
+    fi
+    install -d -m 755 "${home}/.config/lichii"
+    sed 's|/\.config/eden/|/.config/lichii/|g; s|/\.local/share/eden/|/.local/share/lichii/|g' "${src}" >"${dst}"
+}
 # Runs each late init function of an already provisioned home once, in the
 # environment EmuDeck's own setup.sh builds before it calls them.
 late_init() {
@@ -85,8 +111,12 @@ umask 077
 printf '%s\n' "${settings}" >"${folder}/settings.json"
 
 bash "${backend}/setup.sh"
-touch "${marker}"
-# setup.sh already ran every listed emulator's init, the late ones included.
+# setup.sh ran the init of every emulator in ${emulators}; our own late init
+# is not EmuDeck's, so it runs here, once.
+astralemu_lichii_config
+touch "${folder}/.provisioned-astralemu_lichii_config-v1"
+# setup.sh already ran every listed emulator's init, the late ones included; ours is marked above.
 for fn in ${late_inits}; do
+    [[ "${fn}" == "astralemu_lichii_config" ]] && continue
     touch "${folder}/.provisioned-${fn}-v1"
 done
