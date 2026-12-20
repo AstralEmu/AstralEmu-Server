@@ -187,9 +187,14 @@ services:
       # gaming: gamescope with Big Picture, the SteamOS-like session
       # (Moonlight opens it fullscreen, Decky works there). desktop: Plasma.
       STEAM_HEADLESS_SESSION_MODE: ${STEAM_SESSION_MODE:-gaming}
-      # Read-only RomM credentials: the refresh unit then titles every game
-      # with RomM's scraped name and fetches the covers it has. Both empty
-      # means the plugin keeps naming games from their file names.
+      # RomM credentials: the refresh unit titles every game with RomM's
+      # scraped name and fetches the covers it has, and a game launch
+      # restores the last save, state and missing firmware from RomM and
+      # pushes this session's saves, states and screenshots back every
+      # five minutes (astralemu-romm-sync). The token needs the scopes
+      # roms.read platforms.read assets.read assets.write firmware.read.
+      # Both empty means the plugin keeps naming games from their file
+      # names and the saves stay on the box.
       ROMM_API_URL: ${ROMM_API_URL:-http://127.0.0.1:8090}
       ROMM_API_TOKEN: ${ROMM_API_TOKEN:-}
     devices:

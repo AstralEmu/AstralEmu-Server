@@ -11,6 +11,7 @@ Three roles in one file:
 Gaming Mode only shows the windows of a Steam app, so every game goes through
 the same shortcut and Steam never has to restart to learn a new one.
 """
+
 import importlib.machinery
 import importlib.util
 import json
@@ -66,11 +67,45 @@ def tool(name):
 
 def shortcuts_module():
     loader = importlib.machinery.SourceFileLoader(
-        "astralemu_shortcuts", os.path.join(HERE, "astralemu-shortcuts"))
+        "astralemu_shortcuts", os.path.join(HERE, "astralemu-shortcuts")
+    )
     spec = importlib.util.spec_from_loader(loader.name, loader)
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
     return module
+
+
+def sync_module():
+    """The RomM asset exchange (saves, states, firmware with RomM), loaded
+    once, the way shortcuts_module loads its file."""
+    global _SYNC_MODULE
+    if _SYNC_MODULE is None:
+        loader = importlib.machinery.SourceFileLoader(
+            "astralemu_romm_sync", os.path.join(HERE, "astralemu-romm-sync")
+        )
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        _SYNC_MODULE = module
+    return _SYNC_MODULE
+
+
+_SYNC_MODULE = None
+
+
+def emulator_from(cmd):
+    """The emulator name RomM files the assets under: a RetroArch line names
+    its core in -L (.../snes9x_libretro.so), a standalone its launcher."""
+    if not cmd:
+        return ""
+    match = re.search(r"-L\s+\S+/([a-z0-9_]+)_libretro\.so", cmd)
+    if match:
+        return match.group(1)
+    try:
+        words = shlex.split(cmd)
+    except ValueError:
+        words = cmd.split()
+    return os.path.splitext(os.path.basename(words[0]))[0] if words else ""
 
 
 def platform_aliases():
@@ -86,8 +121,11 @@ def extensions_of(folder):
         with open(os.path.join(folder, "metadata.txt"), encoding="utf-8") as handle:
             for line in handle:
                 if line.startswith("extensions:"):
-                    return {"." + e.strip().lstrip(".").lower()
-                            for e in line.split(":", 1)[1].split(",") if e.strip()}
+                    return {
+                        "." + e.strip().lstrip(".").lower()
+                        for e in line.split(":", 1)[1].split(",")
+                        if e.strip()
+                    }
     except OSError:
         pass
     return set()
@@ -97,7 +135,9 @@ def pick_in_folder(folder, extensions):
     """The file to start inside a game folder (updates and DLC left out)."""
     found = []
     for base, dirs, files in os.walk(folder):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d.lower() not in ADDON_DIRS]
+        dirs[:] = [
+            d for d in dirs if not d.startswith(".") and d.lower() not in ADDON_DIRS
+        ]
         for name in files:
             if name in IGNORED or name.startswith("."):
                 continue
@@ -122,8 +162,13 @@ def resolve_game(platform, name):
     """(system, path) of the game, never outside the ROM folders."""
     if not isinstance(platform, str) or not SLUG.match(platform):
         raise PlayError(400, "invalid platform")
-    if (not isinstance(name, str) or not name or name.startswith(".")
-            or "/" in name or "\0" in name):
+    if (
+        not isinstance(name, str)
+        or not name
+        or name.startswith(".")
+        or "/" in name
+        or "\0" in name
+    ):
         raise PlayError(400, "invalid file name")
     system = platform_aliases().get(platform, platform)
     view = os.path.join(HOME, "Emulation/roms")
@@ -146,10 +191,13 @@ def check_emulator(system, path):
     # cannot see this image. playd runs in the image, so it asks the launcher
     # shipped here: a stale home copy once answered "--check" as if it were a
     # console name, and every game was refused.
-    result = subprocess.run([os.path.join(HERE, "astralemu-launch"), "--check", system, path],
-                            capture_output=True)
+    result = subprocess.run(
+        [os.path.join(HERE, "astralemu-launch"), "--check", system, path],
+        capture_output=True,
+    )
     if result.returncode != 0:
         raise PlayError(422, "no emulator on the streaming box for %s" % system)
+    return result.stdout.decode(errors="replace").strip()
 
 
 def profiles():
@@ -159,8 +207,11 @@ def profiles():
         names = sorted(os.listdir(base))
     except OSError:
         return []
-    return [os.path.join(base, n, "config") for n in names
-            if n.isdigit() and n != "0" and os.path.isdir(os.path.join(base, n, "config"))]
+    return [
+        os.path.join(base, n, "config")
+        for n in names
+        if n.isdigit() and n != "0" and os.path.isdir(os.path.join(base, n, "config"))
+    ]
 
 
 def play_appid(vdf):
@@ -213,9 +264,12 @@ def stop_running(appid):
 
 def switch_session():
     """Gaming Mode first: switching later would restart Steam and end the game."""
-    command = shlex.split(setting(
-        "ASTRALEMU_SESSION_SWITCH",
-        "systemctl start steam-headless-session-switch@gaming.service"))
+    command = shlex.split(
+        setting(
+            "ASTRALEMU_SESSION_SWITCH",
+            "systemctl start steam-headless-session-switch@gaming.service",
+        )
+    )
     if command and subprocess.run(command, capture_output=True).returncode != 0:
         raise PlayError(502, "the streaming box could not switch to Gaming Mode")
 
@@ -227,8 +281,17 @@ def open_steam(appid):
         session = os.path.join(RUNTIME, "gamescope-environment")
     url = "steam://rungameid/%d" % ((appid << 32) | 0x02000000)
     hand_off = subprocess.Popen(
-        ["bash", "-c", 'set -a; [ -r "$1" ] && . "$1"; exec steam "$2"', "steam", session, url],
-        stdin=subprocess.DEVNULL, start_new_session=True)
+        [
+            "bash",
+            "-c",
+            'set -a; [ -r "$1" ] && . "$1"; exec steam "$2"',
+            "steam",
+            session,
+            url,
+        ],
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+    )
     # `steam <url>` hands the URL to the running client and exits. Collect it: an
     # uncollected child stays a zombie still named "steam", and the Steam supervisor
     # (pgrep -x steam) then refuses to start the client at every restart.
@@ -237,12 +300,24 @@ def open_steam(appid):
 
 def play(platform, name):
     system, path = resolve_game(platform, name)
-    check_emulator(system, path)
+    emulator = emulator_from(check_emulator(system, path))
     vdf = shortcuts_module()
     with LOCK:
         appid = play_appid(vdf)
         switch_session()
         stop_running(appid)
+        # RomM exchange before the game can write anything of its own: the
+        # last save and state come back, missing firmware lands, and the
+        # periodic push loop starts (nothing runs when no token is set, and
+        # a RomM failure never stops the launch).
+        sync_module().game_ignoring_errors(
+            platform,
+            name,
+            system,
+            path,
+            emulator,
+            lambda appid=appid: bool(game_pids(appid)),
+        )
         os.makedirs(STATE, exist_ok=True)
         with open(REQUEST + ".tmp", "w", encoding="utf-8") as handle:
             json.dump({"system": system, "path": path}, handle)
@@ -376,10 +451,16 @@ def install():
     os.makedirs(BIN, exist_ok=True)
     for name in ("astralemu-play", "astralemu-launch"):
         shutil.copy(os.path.join(HERE, name), os.path.join(BIN, name))
-    if subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "steam"],
-                      capture_output=True).returncode == 0:
-        print("astralemu-play: Steam is running, its shortcut file is left alone",
-              file=sys.stderr)
+    if (
+        subprocess.run(
+            ["pgrep", "-u", str(os.getuid()), "-x", "steam"], capture_output=True
+        ).returncode
+        == 0
+    ):
+        print(
+            "astralemu-play: Steam is running, its shortcut file is left alone",
+            file=sys.stderr,
+        )
         return 0
     vdf = shortcuts_module()
     exe = '"%s"' % os.path.join(BIN, "astralemu-play")
@@ -391,23 +472,36 @@ def install():
             try:
                 data, root = vdf.read_shortcuts(path)
             except (OSError, vdf.VdfError) as error:
-                print("astralemu-play: %s left alone (%s)" % (path, error), file=sys.stderr)
+                print(
+                    "astralemu-play: %s left alone (%s)" % (path, error),
+                    file=sys.stderr,
+                )
                 continue
             if b"\x00shortcuts\x00" + vdf.write_map(root) + b"\x08" != data:
-                print("astralemu-play: %s does not round-trip, left alone" % path,
-                      file=sys.stderr)
+                print(
+                    "astralemu-play: %s does not round-trip, left alone" % path,
+                    file=sys.stderr,
+                )
                 continue
-        if any({f[1]: f[2] for f in entry}.get("AppName") == name for _, _, entry in root):
+        if any(
+            {f[1]: f[2] for f in entry}.get("AppName") == name for _, _, entry in root
+        ):
             continue
-        root.append((0x00, str(len(root)), [
-            (0x02, "appid", vdf.shortcut_id(exe, name)),
-            (0x01, "AppName", name),
-            (0x01, "Exe", exe),
-            (0x01, "StartDir", '"%s"' % BIN),
-            (0x01, "LaunchOptions", ""),
-            (0x02, "LastPlayTime", 0),
-            (0x00, "tags", []),
-        ]))
+        root.append(
+            (
+                0x00,
+                str(len(root)),
+                [
+                    (0x02, "appid", vdf.shortcut_id(exe, name)),
+                    (0x01, "AppName", name),
+                    (0x01, "Exe", exe),
+                    (0x01, "StartDir", '"%s"' % BIN),
+                    (0x01, "LaunchOptions", ""),
+                    (0x02, "LastPlayTime", 0),
+                    (0x00, "tags", []),
+                ],
+            )
+        )
         vdf.write_shortcuts(path, root)
     return 0
 
