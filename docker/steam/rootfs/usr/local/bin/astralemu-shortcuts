@@ -136,6 +136,28 @@ def game_files(system):
     return found
 
 
+def windows_games():
+    """One entry per Windows game of the library: an archive, program or folder.
+
+    RomM's win folder is not part of the EmuDeck view, so it is read directly.
+    """
+    library = os.environ.get("ROMM_ROMS_DIR") or os.path.join(HOME, "Emulation/romm")
+    folder = os.path.join(library, "win")
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return []
+    return [
+        os.path.join(folder, name)
+        for name in names
+        if not name.startswith(".")
+        and (
+            os.path.isdir(os.path.join(folder, name))
+            or name.lower().endswith((".zip", ".exe"))
+        )
+    ]
+
+
 def shortcut_id(exe, name):
     return zlib.crc32((exe + name).encode("utf-8")) | 0x80000000
 
@@ -208,6 +230,8 @@ def main(argv):
                 continue
             for path in game_files(system):
                 wanted.append((system, path))
+    if "win" in ruled:
+        wanted += [("win", path) for path in windows_games()]
     if not wanted:
         return 0
     added = 0

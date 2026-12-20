@@ -511,6 +511,10 @@ def start_session(session, alive):
 
 def game(base_url, tok, platform, name, system, rom, emulator, alive):
     """Everything a launch needs: the restore, then the periodic loop."""
+    # A Windows game's saves are not in an emulator folder: astralemu-windows
+    # exchanges them itself, so Steam Big Picture launches sync them too.
+    if platform == "win":
+        return None
     session = restore(base_url, tok, session_for(platform, name, system, rom, emulator))
     if session is None:
         return None
