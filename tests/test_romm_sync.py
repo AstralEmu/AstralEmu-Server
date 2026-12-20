@@ -1123,3 +1123,12 @@ def test_the_script_itself_answers_by_exit_code(
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_windows_games_are_left_to_their_own_launcher() -> None:
+    loader = importlib.machinery.SourceFileLoader("romm_sync_win", str(SCRIPT))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    assert spec is not None
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    assert module.game("u", "t", "win", "G.zip", "win", "/g", "", bool) is None

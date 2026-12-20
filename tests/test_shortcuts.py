@@ -526,3 +526,28 @@ def test_map_only_reports_an_unwritable_map(
     monkeypatch.setenv("ASTRALEMU_MAP", str(blocker / "map.json"))
 
     assert shortcuts.main(["--map-only"]) == 1
+
+
+def test_windows_games_get_a_shortcut_each(
+    shortcuts: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configure(shortcuts, monkeypatch, tmp_path)
+    monkeypatch.setenv("ROMM_ROMS_DIR", str(tmp_path / "romm"))
+    write_rules(shortcuts, tmp_path, ["win"])
+    assert shortcuts.windows_games() == []
+    win = tmp_path / "romm/win"
+    (win / "Folder").mkdir(parents=True)
+    for name in ("Game.zip", "Solo.exe", "notes.txt", ".hidden.zip"):
+        (win / name).write_text("", encoding="utf-8")
+    profile = tmp_path / "Steam/userdata/1/config/shortcuts.vdf"
+    write_profile(
+        shortcuts, profile, [(0x00, "0", shortcut_fields("Old", 11, "x '/y'"))]
+    )
+
+    assert shortcuts.main([]) == 0
+
+    _data, root = shortcuts.read_shortcuts(str(profile))
+    added = [{f[1]: f[2] for f in entry}["LaunchOptions"] for _, _, entry in root[1:]]
+    assert added == [
+        "win '%s'" % (win / name) for name in ("Folder", "Game.zip", "Solo.exe")
+    ]
