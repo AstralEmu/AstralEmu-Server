@@ -143,8 +143,24 @@
     return pixels - (pixels % 2);
   }
 
-  // The shape the box renders: the window's, or, for a turned picture, the
-  // game's own shape as large as the rotated window can hold it.
+  // The RomM player's portrait layout: a vertical game sits at the top of a
+  // tall window, leaving the bottom to the touch pad. A horizontal game the
+  // player turned upright keeps the window's shape.
+  function topped() {
+    var found = shape();
+    return (
+      Boolean(
+        found &&
+        found.native &&
+        window.innerHeight > window.innerWidth &&
+        found.native[0] < found.native[1],
+      ) && !degrees()
+    );
+  }
+
+  // The shape the box renders: the window's; for a turned picture, the game's
+  // own shape as large as the rotated window can hold it; for an upright game
+  // in a tall window, the game's shape across the window's width.
   // A length already in device pixels, made even.
   function flat(length) {
     var pixels = Math.round(length);
@@ -164,6 +180,10 @@
         across = flat(down / ratio);
       }
       return { width: across, height: down };
+    }
+    if (topped()) {
+      var tall = flat((width * found.native[1]) / found.native[0]);
+      return { width: width, height: Math.min(height, tall) };
     }
     return { width: width, height: height };
   }
@@ -294,9 +314,46 @@
   // picture fills the window; the bridge caps a video at the window's size, so
   // that cap is lifted. A window that changes shape starts the stream again at
   // the new shape (follow below), so a turn never has to be undone in place.
+  // What the pad has to know of the picture's placement.
+  function announce(angle) {
+    var root = document.documentElement;
+    var value = angle ? "1" : "0";
+    if (root.getAttribute("data-astralemu-turned") !== value) {
+      root.setAttribute("data-astralemu-turned", value);
+      if (typeof window.dispatchEvent === "function") {
+        // A plain object would be refused by a real browser: the pad only
+        // hears the redraw without a proper Event.
+        window.dispatchEvent(
+          typeof window.Event === "function"
+            ? new window.Event("astralemu-layout")
+            : { type: "astralemu-layout" },
+        );
+      }
+    }
+  }
+
+  // An upright game in a tall window: at the top, across the width.
+  function top(video) {
+    var found = shape();
+    var set = video.style;
+    var high = Math.round(
+      (window.innerWidth * found.native[1]) / found.native[0],
+    );
+    set.position = "fixed";
+    set.left = "0";
+    set.top = "0";
+    set.maxHeight = "none";
+    set.width = window.innerWidth + "px";
+    set.height = Math.min(window.innerHeight, high) + "px";
+  }
+
   function turn(video) {
     var angle = degrees();
+    announce(angle);
     if (!angle) {
+      if (topped()) {
+        top(video);
+      }
       return;
     }
     var set = video.style;
@@ -322,9 +379,11 @@
 
   // The bridge maps a pointer position onto the picture from the video's
   // bounding box as if the picture were upright (its own
-  // calcNormalizedPosition). On a turned picture the event's coordinates are
-  // replaced before the bridge reads them, with the same transform the RomM
-  // player applies to touch coordinates.
+  // calcNormalizedPosition), after fitting the stream's proportions into that
+  // box (its getStreamRectCorrected). On a turned picture the event's
+  // coordinates are replaced before the bridge reads them: the place in the
+  // game, with the same transform the RomM player applies to touch
+  // coordinates, put back into the rectangle the bridge will measure.
   // Only the quarter turn exists today: a portrait window showing a horizontal
   // game. The RomM player's other angles belong to its per-user setting, which
   // this page does not offer yet.
@@ -332,29 +391,173 @@
     return [y, 1 - x];
   }
 
-  function pointer(event) {
-    var angle = degrees();
-    if (!angle) {
-      return;
-    }
+  // The largest centred rectangle of the given proportions inside a box.
+  function fit(box, width, height) {
+    var scale = Math.min(box.width / width, box.height / height);
+    return {
+      left: box.left + (box.width - width * scale) / 2,
+      top: box.top + (box.height - height * scale) / 2,
+      width: width * scale,
+      height: height * scale,
+    };
+  }
+
+  // Where a client position is in the game's own frame (0 to 1 both ways), and
+  // the rectangle the bridge measures positions in. Null without a picture.
+  function locate(x, y) {
     var video = document.querySelector("video");
     var box = video && video.getBoundingClientRect();
     if (!box || !box.width || !box.height) {
+      return null;
+    }
+    var stream = video.videoWidth
+      ? fit(box, video.videoWidth, video.videoHeight)
+      : box;
+    var turned = degrees();
+    var on = turned ? box : stream;
+    var at = [(x - on.left) / on.width, (y - on.top) / on.height];
+    return {
+      video: video,
+      rect: stream,
+      at: turned ? upright(at[0], at[1]) : at,
+    };
+  }
+
+  function pointer(event) {
+    if (!degrees()) {
       return;
     }
-    var at = upright(
-      (event.clientX - box.left) / box.width,
-      (event.clientY - box.top) / box.height,
-    );
+    var found = locate(event.clientX, event.clientY);
+    if (!found) {
+      return;
+    }
     var place = {
-      clientX: box.left + at[0] * box.width,
-      clientY: box.top + at[1] * box.height,
+      clientX: found.rect.left + found.at[0] * found.rect.width,
+      clientY: found.rect.top + found.at[1] * found.rect.height,
     };
     ["clientX", "clientY"].forEach(function (name) {
       Object.defineProperty(event, name, {
         value: place[name],
         configurable: true,
       });
+    });
+  }
+
+  // The consoles whose games take a finger on the picture: the RomM player's
+  // core types. On them a touch is the pointer at that very place, inside the
+  // part of the game that takes it (its white zone, for a DS the bottom
+  // screen), and held otherwise: the RomM player left it inert there too. A
+  // console without a pointer zone keeps the bridge's own touch handling.
+  var POINTING = ["light_gun", "dual_screen", "full_screen_pointer"];
+  var WHOLE = { top: 0, bottom: 0, left: 0, right: 0 };
+
+  function pointing() {
+    var found = shape();
+    return found && found.native && POINTING.indexOf(found.type) >= 0
+      ? found
+      : null;
+  }
+
+  // Whether a place in the stream is on the zone: the box draws the game
+  // fitted and centred in the stream.
+  function touchable(found) {
+    var at = locate(found.clientX, found.clientY);
+    if (!at) {
+      return false;
+    }
+    var platformShape = pointing();
+    var width = at.video.videoWidth || at.rect.width;
+    var height = at.video.videoHeight || at.rect.height;
+    var game = fit(
+      { left: 0, top: 0, width: width, height: height },
+      platformShape.native[0],
+      platformShape.native[1],
+    );
+    var zone = platformShape.white_zone || WHOLE;
+    var x = (at.at[0] * width - game.left) / game.width;
+    var y = (at.at[1] * height - game.top) / game.height;
+    return (
+      x >= zone.left &&
+      x <= 1 - zone.right &&
+      y >= zone.top &&
+      y <= 1 - zone.bottom
+    );
+  }
+
+  // The bridge reads these as a mouse: position first, then the button.
+  function mouse(kind, target, finger) {
+    target.dispatchEvent(
+      window.MouseEvent
+        ? new window.MouseEvent(kind, {
+            clientX: finger.clientX,
+            clientY: finger.clientY,
+            button: 0,
+          })
+        : {
+            type: kind,
+            bubbles: true,
+            cancelable: true,
+            clientX: finger.clientX,
+            clientY: finger.clientY,
+            button: 0,
+          },
+    );
+  }
+
+  function touches() {
+    // The one finger that holds the button, and where its events go.
+    var held = null;
+    function own(event) {
+      // The page's own controls and dialogs keep their touches.
+      if (
+        !pointing() ||
+        event.target.closest(
+          "button, input, select, a, [id^='astralemu-'], .modal-background",
+        )
+      ) {
+        return false;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return true;
+    }
+    function each(event, act) {
+      if (own(event)) {
+        Array.from(event.changedTouches).forEach(act);
+      }
+    }
+    var handlers = {
+      touchstart: function (finger, target) {
+        if (held === null && touchable(finger)) {
+          held = finger.identifier;
+          mouse("mousemove", target, finger);
+          mouse("mousedown", target, finger);
+        }
+      },
+      touchmove: function (finger, target) {
+        if (finger.identifier === held && touchable(finger)) {
+          mouse("mousemove", target, finger);
+        }
+      },
+      touchend: release,
+      touchcancel: release,
+    };
+    function release(finger, target) {
+      if (finger.identifier === held) {
+        held = null;
+        mouse("mouseup", target, finger);
+      }
+    }
+    Object.keys(handlers).forEach(function (name) {
+      window.addEventListener(
+        name,
+        function (event) {
+          each(event, function (finger) {
+            handlers[name](finger, event.target);
+          });
+        },
+        { capture: true, passive: false },
+      );
     });
   }
 
@@ -446,6 +649,7 @@
     ["mousemove", "mousedown", "mouseup"].forEach(function (name) {
       window.addEventListener(name, pointer, true);
     });
+    touches();
     follow();
     rotation();
     waitForPicture(POLLS);

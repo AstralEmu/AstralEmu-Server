@@ -94,6 +94,44 @@
     window.dispatchEvent(event);
   }
 
+  // The picture's placement, set by the screen script: a turned picture turns
+  // the pad with it, as the RomM player does.
+  function turned() {
+    return (
+      document.documentElement.getAttribute("data-astralemu-turned") === "1"
+    );
+  }
+
+  // Where the pad is drawn: the whole window; the turned window; or, under an
+  // upright picture in a tall window, its bottom 16:10 (the RomM player's).
+  function area(root) {
+    var width = window.innerWidth;
+    var height = window.innerHeight;
+    var style = root.style;
+    if (turned()) {
+      style.left = "50%";
+      style.top = "50%";
+      style.right = "auto";
+      style.bottom = "auto";
+      style.width = height + "px";
+      style.height = width + "px";
+      style.transform = "translate(-50%, -50%) rotate(90deg)";
+      return { width: height, height: width, offset: 0, scale: 1 };
+    }
+    style.left = "";
+    style.top = "";
+    style.right = "";
+    style.bottom = "";
+    style.width = "";
+    style.height = "";
+    style.transform = "";
+    if (height <= width) {
+      return { width: width, height: height, offset: 0, scale: 1 };
+    }
+    var low = (width * 10) / 16;
+    return { width: width, height: low, offset: height - low, scale: 1.6 };
+  }
+
   // Position and size inside a box, from the edge the control is gripped by.
   function place(node, spec, width, height, box) {
     var x = (spec.margin_x / 100) * box.width;
@@ -109,7 +147,7 @@
       bottom: box.height - height - y,
     }[spec.grip_y];
     node.style.left = left + "px";
-    node.style.top = top + "px";
+    node.style.top = (box.offset || 0) + top + "px";
     node.style.width = width + "px";
     node.style.height = height + "px";
   }
@@ -155,7 +193,8 @@
     var x = (event.clientX - box.left - box.width / 2) / reach;
     var y = (event.clientY - box.top - box.height / 2) / reach;
     var length = Math.max(1, Math.hypot(x, y));
-    return [x / length, y / length];
+    // The finger's direction in the pad's own frame.
+    return turned() ? [y / length, -x / length] : [x / length, y / length];
   }
 
   function cross(node) {
@@ -209,8 +248,8 @@
   }
 
   function draw(root, layout) {
-    var screen = { width: window.innerWidth, height: window.innerHeight };
-    var base = Math.min(screen.width, screen.height);
+    var screen = area(root);
+    var base = Math.min(screen.width, screen.height) * screen.scale;
     root.textContent = "";
     Object.keys(layout.groups).forEach(function (key) {
       var group = layout.groups[key];
@@ -223,9 +262,9 @@
         })
       ) {
         var side = Math.max(width, height);
-        var area = add(root, "astralemu-control astralemu-cross", "\u271b");
-        place(area, group, side, side, screen);
-        cross(area);
+        var press = add(root, "astralemu-control astralemu-cross", "\u271b");
+        place(press, group, side, side, screen);
+        cross(press);
         return;
       }
       var frame = add(root, "astralemu-group");
@@ -305,8 +344,10 @@
     toggle.addEventListener("click", function () {
       root.hidden = !root.hidden;
     });
-    window.addEventListener("resize", function () {
-      draw(root, layout);
+    ["resize", "astralemu-layout"].forEach(function (name) {
+      window.addEventListener(name, function () {
+        draw(root, layout);
+      });
     });
     draw(root, layout);
   }

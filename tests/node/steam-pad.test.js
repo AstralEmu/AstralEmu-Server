@@ -64,7 +64,14 @@ function load(options = {}) {
     video = {},
   } = options;
   const body = element("body");
-  const state = { video, timers: [], events: [], errors: [], handlers: {} };
+  const state = {
+    video,
+    timers: [],
+    events: [],
+    errors: [],
+    handlers: {},
+    turn: false,
+  };
   const window = {
     location: { pathname, search },
     navigator: { maxTouchPoints: touch, getGamepads: real },
@@ -83,6 +90,10 @@ function load(options = {}) {
     window,
     document: {
       body,
+      documentElement: {
+        getAttribute: (name) =>
+          state.turn && name === "data-astralemu-turned" ? "1" : null,
+      },
       createElement: element,
       querySelector: () => state.video,
     },
@@ -101,6 +112,9 @@ function load(options = {}) {
   return {
     ...state,
     state,
+    setTurn: (value) => {
+      state.turn = value;
+    },
     window,
     body,
     find,
@@ -243,4 +257,53 @@ test("a layout file that does not come leaves the pad plugged", async () => {
   assert.equal(page.root(), undefined);
   assert.match(page.errors[0][1].message, /404/);
   assert.equal(page.events.length, 1);
+});
+
+test("the pad turns with a turned picture and follows the bottom area upright", async () => {
+  const page = load({ search: "?platform=standard", width: 500, height: 900 });
+  await flush();
+  const root = page.root();
+  // Portrait without a turn: no turn of its own, and the box the screen
+  // script publishes for the picture is cleared.
+  assert.equal(root.style.transform, "");
+  assert.equal(root.style.width, "", "no size of its own off the turn");
+  // ...the first control hangs from the bottom 16:10 (500 x 10/16 = 312).
+  const held = page.kind("astralemu-control")[0];
+  assert.ok(
+    Number(held.style.top.replace("px", "")) >= 900 - 313,
+    held.style.top,
+  );
+  // A turned picture turns the drawn layout with it, and a flip redraws.
+  page.setTurn(true);
+  page.handlers["astralemu-layout"]();
+  assert.equal(root.style.transform, "translate(-50%, -50%) rotate(90deg)");
+  assert.equal(root.style.width, "900px");
+  assert.equal(root.style.height, "500px");
+  // Back upright: the transform goes and the offset returns.
+  page.setTurn(false);
+  page.handlers["astralemu-layout"]();
+  assert.equal(root.style.transform, "");
+  assert.equal(root.style.left, "");
+});
+
+test("the cross follows the finger in the pad's own frame, turned or not", async () => {
+  const page = load({ search: "?platform=standard", width: 500, height: 900 });
+  await flush();
+  const cross = page.kind("astralemu-cross")[0];
+  cross.fire("pointerdown", { clientX: 90, clientY: 50 });
+  assert.equal(page.pad().buttons[15].pressed, true, "right");
+  cross.fire("pointerup");
+
+  page.setTurn(true);
+  page.handlers["astralemu-layout"]();
+  // The redraw builds fresh nodes; the finger takes the drawn one.
+  const turnedCross = page.kind("astralemu-cross")[0];
+  turnedCross.fire("pointerdown", { clientX: 90, clientY: 50 });
+  assert.equal(
+    page.pad().buttons[12].pressed,
+    true,
+    "the side is up when turned",
+  );
+  turnedCross.fire("pointerup");
+  assert.equal(page.pad().buttons[12].pressed, false);
 });
