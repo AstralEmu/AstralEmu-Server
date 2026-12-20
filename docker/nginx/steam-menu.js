@@ -15,6 +15,7 @@
     ["quick_load", "Quick load (F4)"],
     ["load_state", "Save states"],
     ["rotate", "Rotate picture"],
+    ["controls", "Controls"],
     ["save_quit", "Save and quit"],
     ["exit", "Exit"],
   ];
@@ -61,6 +62,35 @@
   message.setAttribute("role", "status");
   var buttons = {};
   var known = [];
+  var settings = null;
+  var REMAP = "astralemu-menu-remap";
+  // The browser's standard gamepad buttons, in the order the Gamepad API
+  // numbers them.
+  var PAD = [
+    "B",
+    "A",
+    "Y",
+    "X",
+    "L",
+    "R",
+    "L2",
+    "R2",
+    "SELECT",
+    "START",
+    "L3",
+    "R3",
+    "UP",
+    "DOWN",
+    "LEFT",
+    "RIGHT",
+  ];
+  var mapping = null;
+  var profile = null;
+  var remap = null;
+  var save = null;
+  var reset = null;
+  var waiting = null;
+  var frames = 0;
 
   function say(text) {
     message.textContent = text;
@@ -104,10 +134,219 @@
   function close() {
     panel.hidden = true;
     states.hidden = true;
+    remap.hidden = true;
+    save.hidden = true;
+    reset.hidden = true;
+    stopWaiting();
     say("");
   }
 
+  function get(url) {
+    return fetch(url, { credentials: "same-origin" }).then(answer);
+  }
+
+  function nameOf(input) {
+    if (input === null) {
+      return "";
+    }
+    var parts = String(input).split(":");
+    if (parts[0] === "kb") {
+      return "Key " + parts[1];
+    }
+    // A bare number is the fork's legacy shape: a gamepad button index.
+    var index = parts[0] === "gp" ? Number(parts[1]) : Number(input);
+    return "Pad " + (PAD[index] || (parts.length > 1 ? parts[1] : input));
+  }
+
+  function stopWaiting() {
+    if (!waiting) {
+      return;
+    }
+    document.removeEventListener("keydown", captureKey, true);
+    window.removeEventListener("gamepadconnected", update);
+    window.removeEventListener("gamepaddisconnected", update);
+    window.cancelAnimationFrame(frames);
+    waiting = null;
+    frames = 0;
+  }
+
+  function pads() {
+    return (window.navigator.getGamepads() || []).filter(function (pad) {
+      return pad && pad.connected;
+    });
+  }
+
+  function update() {}
+
+  function capturePad() {
+    if (!waiting) {
+      return;
+    }
+    var pressed = pads().some(function (pad) {
+      return pad.buttons.some(function (one, index) {
+        if (one.pressed) {
+          assign("gp:" + index);
+          return true;
+        }
+        return false;
+      });
+    });
+    if (pressed) {
+      return;
+    }
+    frames = window.requestAnimationFrame(capturePad);
+  }
+
+  function captureKey(event) {
+    if (event.key === "Escape") {
+      stopWaiting();
+      say("");
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (["Shift", "Control", "Alt", "Meta"].indexOf(event.key) >= 0) {
+      return;
+    }
+    assign("kb:" + event.code);
+  }
+
+  function assign(input) {
+    for (var used in mapping.buttons) {
+      if (used === input || mapping.buttons[used] === waiting) {
+        delete mapping.buttons[used];
+      }
+    }
+    mapping.buttons[input] = waiting;
+    stopWaiting();
+    drawRemap();
+  }
+
+  function waitFor(consoleButton) {
+    stopWaiting();
+    waiting = consoleButton;
+    say("Press a button or key for " + consoleButton);
+    document.addEventListener("keydown", captureKey, true);
+    window.addEventListener("gamepadconnected", update);
+    window.addEventListener("gamepaddisconnected", update);
+    frames = window.requestAnimationFrame(capturePad);
+  }
+
+  function clearButton(consoleButton) {
+    stopWaiting();
+    for (var input in mapping.buttons) {
+      if (mapping.buttons[input] === consoleButton) {
+        delete mapping.buttons[input];
+      }
+    }
+    drawRemap();
+  }
+
+  function drawRemap() {
+    var list = document.getElementById(REMAP);
+    list.textContent = "";
+    var groups = profile.groups;
+    for (var group in groups) {
+      var names = groups[group].elements;
+      for (var name in names) {
+        var row = make("div", "", "");
+        row.className = "astralemu-remap-row";
+        var chip = make("span", "", "");
+        chip.className = "astralemu-remap-chip";
+        chip.textContent = names[name].label;
+        var title = make("span", "", "");
+        title.textContent = name;
+        var value = make("span", "", "");
+        value.className = "astralemu-remap-value";
+        value.textContent = nameOf(current(name));
+        var map = make("button", "", "Map");
+        map.addEventListener("click", waitFor.bind(null, name));
+        var clear = make("button", "", "Clear");
+        clear.disabled = !current(name);
+        clear.addEventListener("click", clearButton.bind(null, name));
+        [chip, title, value, map, clear].forEach(function (node) {
+          row.appendChild(node);
+        });
+        list.appendChild(row);
+      }
+    }
+    say("");
+  }
+
+  function current(consoleButton) {
+    for (var input in mapping.buttons) {
+      if (mapping.buttons[input] === consoleButton) {
+        return input;
+      }
+    }
+    return null;
+  }
+
+  function saveControls() {
+    stopWaiting();
+    put(SETTINGS(settings.core), mapping).then(function () {
+      close();
+      say("Saved; the box applies it at the next start of the game");
+    }, failed);
+  }
+
+  function resetControls() {
+    stopWaiting();
+    mapping = {
+      buttons: copy(profile.default_mapping.buttons),
+      axes: copy(profile.default_mapping.axes),
+    };
+    drawRemap();
+  }
+
+  function copy(table) {
+    var out = {};
+    for (var key in table) {
+      out[key] = table[key];
+    }
+    return out;
+  }
+
+  function put(url, body) {
+    return fetch(url, {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(answer);
+  }
+
+  function openControls() {
+    panel.hidden = false;
+    grid.hidden = true;
+    stopWaiting();
+    say("Loading");
+    get("/_astralemu/retroarch/controllers/" + settings.platform)
+      .then(function (found) {
+        profile = found;
+        return get(SETTINGS(settings.core));
+      })
+      .then(function (found) {
+        mapping = found || {
+          buttons: copy(profile.default_mapping.buttons),
+          axes: copy(profile.default_mapping.axes),
+        };
+        remap.hidden = false;
+        save.hidden = false;
+        reset.hidden = false;
+        drawRemap();
+      })
+      .catch(failed);
+  }
+
+  function SETTINGS(core) {
+    return "/_astralemu/retroarch/settings/" + core + "/button-mapping";
+  }
+
   function open() {
+    remap.hidden = true;
+    save.hidden = true;
+    reset.hidden = true;
     panel.hidden = false;
     grid.hidden = true;
     say("Loading");
@@ -124,6 +363,10 @@
           document.documentElement.getAttribute("data-astralemu-rotatable") &&
           window.innerHeight > window.innerWidth
         );
+        // Only a RetroArch game has a console-button profile to remap (the
+        // fork offered the dialog in its player for the same cores).
+        settings = body.controls;
+        buttons.controls.hidden = !settings;
         grid.hidden = false;
         say("");
       })
@@ -167,7 +410,9 @@
   }
 
   function press(action) {
-    if (action === "screenshot") {
+    if (action === "controls") {
+      openControls();
+    } else if (action === "screenshot") {
       screenshot();
     } else if (action === "rotate") {
       close();
@@ -211,6 +456,8 @@
   }
 
   function build() {
+    remap = make("div", REMAP, "");
+    remap.hidden = true;
     ITEMS.forEach(function (item) {
       var button = make("button", "", item[1]);
       button.addEventListener("click", function () {
@@ -221,9 +468,17 @@
     });
     var shut = make("button", "astralemu-menu-close", "Close");
     shut.addEventListener("click", close);
-    [grid, volume(), states, message, shut].forEach(function (node) {
-      panel.appendChild(node);
-    });
+    save = make("button", "astralemu-menu-save", "Save");
+    save.hidden = true;
+    save.addEventListener("click", saveControls);
+    reset = make("button", "astralemu-menu-reset", "Reset to defaults");
+    reset.hidden = true;
+    reset.addEventListener("click", resetControls);
+    [grid, volume(), states, remap, save, reset, message, shut].forEach(
+      function (node) {
+        panel.appendChild(node);
+      },
+    );
     toggle.addEventListener("click", function () {
       if (panel.hidden) {
         open();

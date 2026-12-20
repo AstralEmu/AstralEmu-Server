@@ -1,0 +1,240 @@
+{
+  "name": "N64 Controller",
+  "has_analog": true,
+  "dual_analog": false,
+  "groups": {
+    "dpad": {
+      "grip_x": "left",
+      "grip_y": "bottom",
+      "margin_x": 2,
+      "margin_y": 15,
+      "width": 25,
+      "height": 25,
+      "elements": {
+        "UP": {
+          "retroarch": "UP",
+          "grip_x": "center",
+          "grip_y": "top",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "^"
+        },
+        "DOWN": {
+          "retroarch": "DOWN",
+          "grip_x": "center",
+          "grip_y": "bottom",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "v"
+        },
+        "LEFT": {
+          "retroarch": "LEFT",
+          "grip_x": "left",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "<"
+        },
+        "RIGHT": {
+          "retroarch": "RIGHT",
+          "grip_x": "right",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": ">"
+        }
+      }
+    },
+    "c_buttons": {
+      "grip_x": "right",
+      "grip_y": "bottom",
+      "margin_x": 2,
+      "margin_y": 30,
+      "width": 25,
+      "height": 25,
+      "elements": {
+        "C_UP": {
+          "retroarch": "R_Y_MINUS",
+          "grip_x": "center",
+          "grip_y": "top",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "C^",
+          "color": "#ffd700"
+        },
+        "C_DOWN": {
+          "retroarch": "R_Y_PLUS",
+          "grip_x": "center",
+          "grip_y": "bottom",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "Cv",
+          "color": "#ffd700"
+        },
+        "C_LEFT": {
+          "retroarch": "R_X_MINUS",
+          "grip_x": "left",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "C<",
+          "color": "#ffd700"
+        },
+        "C_RIGHT": {
+          "retroarch": "R_X_PLUS",
+          "grip_x": "right",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "C>",
+          "color": "#ffd700"
+        }
+      }
+    },
+    "actions": {
+      "grip_x": "right",
+      "grip_y": "bottom",
+      "margin_x": 2,
+      "margin_y": 5,
+      "width": 25,
+      "height": 12,
+      "elements": {
+        "B": {
+          "retroarch": "B",
+          "grip_x": "left",
+          "grip_y": "center",
+          "margin_x": 5,
+          "margin_y": 0,
+          "width": 40,
+          "height": 90,
+          "label": "B",
+          "color": "#228b22"
+        },
+        "A": {
+          "retroarch": "A",
+          "grip_x": "right",
+          "grip_y": "center",
+          "margin_x": 5,
+          "margin_y": 0,
+          "width": 45,
+          "height": 100,
+          "label": "A",
+          "color": "#4169e1"
+        }
+      }
+    },
+    "triggers": {
+      "grip_x": "center",
+      "grip_y": "top",
+      "margin_x": 0,
+      "margin_y": 2,
+      "width": 90,
+      "height": 8,
+      "elements": {
+        "L": {
+          "retroarch": "L",
+          "grip_x": "left",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 30,
+          "height": 100,
+          "label": "L",
+          "shape": "pill"
+        },
+        "Z": {
+          "retroarch": "L2",
+          "grip_x": "center",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 25,
+          "height": 100,
+          "label": "Z",
+          "shape": "pill"
+        },
+        "R": {
+          "retroarch": "R",
+          "grip_x": "right",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 30,
+          "height": 100,
+          "label": "R",
+          "shape": "pill"
+        }
+      }
+    },
+    "menu": {
+      "grip_x": "center",
+      "grip_y": "bottom",
+      "margin_x": 0,
+      "margin_y": 2,
+      "width": 30,
+      "height": 6,
+      "elements": {
+        "START": {
+          "retroarch": "START",
+          "grip_x": "center",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 80,
+          "height": 100,
+          "label": "START",
+          "shape": "pill",
+          "color": "#dc143c"
+        }
+      }
+    }
+  },
+  "sticks": {
+    "left_stick": {
+      "type": "analog",
+      "grip_x": "left",
+      "grip_y": "center",
+      "margin_x": 15,
+      "margin_y": 0,
+      "size": 22,
+      "retroarch_x": "L_X",
+      "retroarch_y": "L_Y"
+    }
+  },
+  "default_mapping": {
+    "buttons": {
+      "0": "A",
+      "1": "B",
+      "4": "L",
+      "5": "R",
+      "6": "Z",
+      "9": "START",
+      "12": "UP",
+      "13": "DOWN",
+      "14": "LEFT",
+      "15": "RIGHT"
+    },
+    "axes": {
+      "0": "L_X",
+      "1": "L_Y",
+      "2": "R_X",
+      "3": "R_Y"
+    }
+  }
+}

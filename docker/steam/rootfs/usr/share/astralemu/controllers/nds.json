@@ -1,0 +1,193 @@
+{
+  "name": "Nintendo DS",
+  "has_analog": false,
+  "dual_analog": false,
+  "has_touchscreen": true,
+  "groups": {
+    "dpad": {
+      "grip_x": "left",
+      "grip_y": "bottom",
+      "margin_x": 2,
+      "margin_y": 15,
+      "width": 28,
+      "height": 28,
+      "elements": {
+        "UP": {
+          "retroarch": "UP",
+          "grip_x": "center",
+          "grip_y": "top",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "^"
+        },
+        "DOWN": {
+          "retroarch": "DOWN",
+          "grip_x": "center",
+          "grip_y": "bottom",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "v"
+        },
+        "LEFT": {
+          "retroarch": "LEFT",
+          "grip_x": "left",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "<"
+        },
+        "RIGHT": {
+          "retroarch": "RIGHT",
+          "grip_x": "right",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": ">"
+        }
+      }
+    },
+    "actions": {
+      "grip_x": "right",
+      "grip_y": "bottom",
+      "margin_x": 2,
+      "margin_y": 15,
+      "width": 28,
+      "height": 28,
+      "elements": {
+        "Y": {
+          "retroarch": "Y",
+          "grip_x": "left",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 38,
+          "height": 38,
+          "label": "Y",
+          "color": "#c41e3a"
+        },
+        "X": {
+          "retroarch": "X",
+          "grip_x": "center",
+          "grip_y": "top",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 38,
+          "height": 38,
+          "label": "X",
+          "color": "#c41e3a"
+        },
+        "B": {
+          "retroarch": "B",
+          "grip_x": "center",
+          "grip_y": "bottom",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 38,
+          "height": 38,
+          "label": "B",
+          "color": "#c41e3a"
+        },
+        "A": {
+          "retroarch": "A",
+          "grip_x": "right",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 38,
+          "height": 38,
+          "label": "A",
+          "color": "#c41e3a"
+        }
+      }
+    },
+    "triggers": {
+      "grip_x": "center",
+      "grip_y": "top",
+      "margin_x": 0,
+      "margin_y": 2,
+      "width": 90,
+      "height": 8,
+      "elements": {
+        "L": {
+          "retroarch": "L",
+          "grip_x": "left",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 30,
+          "height": 100,
+          "label": "L",
+          "shape": "pill"
+        },
+        "R": {
+          "retroarch": "R",
+          "grip_x": "right",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 30,
+          "height": 100,
+          "label": "R",
+          "shape": "pill"
+        }
+      }
+    },
+    "menu": {
+      "grip_x": "center",
+      "grip_y": "bottom",
+      "margin_x": 0,
+      "margin_y": 2,
+      "width": 50,
+      "height": 6,
+      "elements": {
+        "SELECT": {
+          "retroarch": "SELECT",
+          "grip_x": "left",
+          "grip_y": "center",
+          "margin_x": 5,
+          "margin_y": 0,
+          "width": 40,
+          "height": 100,
+          "label": "SELECT",
+          "shape": "pill"
+        },
+        "START": {
+          "retroarch": "START",
+          "grip_x": "right",
+          "grip_y": "center",
+          "margin_x": 5,
+          "margin_y": 0,
+          "width": 40,
+          "height": 100,
+          "label": "START",
+          "shape": "pill"
+        }
+      }
+    }
+  },
+  "default_mapping": {
+    "buttons": {
+      "0": "B",
+      "1": "A",
+      "2": "Y",
+      "3": "X",
+      "4": "L",
+      "5": "R",
+      "8": "SELECT",
+      "9": "START",
+      "12": "UP",
+      "13": "DOWN",
+      "14": "LEFT",
+      "15": "RIGHT"
+    },
+    "axes": {}
+  }
+}

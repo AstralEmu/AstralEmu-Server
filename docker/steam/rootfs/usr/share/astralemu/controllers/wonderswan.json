@@ -1,0 +1,172 @@
+{
+  "name": "WonderSwan",
+  "has_analog": false,
+  "dual_analog": false,
+  "groups": {
+    "dpad_y": {
+      "grip_x": "left",
+      "grip_y": "bottom",
+      "margin_x": 2,
+      "margin_y": 15,
+      "width": 25,
+      "height": 25,
+      "elements": {
+        "Y1": {
+          "retroarch": "UP",
+          "grip_x": "center",
+          "grip_y": "top",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "Y1"
+        },
+        "Y3": {
+          "retroarch": "DOWN",
+          "grip_x": "center",
+          "grip_y": "bottom",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "Y3"
+        },
+        "Y4": {
+          "retroarch": "LEFT",
+          "grip_x": "left",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "Y4"
+        },
+        "Y2": {
+          "retroarch": "RIGHT",
+          "grip_x": "right",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "Y2"
+        }
+      }
+    },
+    "dpad_x": {
+      "grip_x": "left",
+      "grip_y": "center",
+      "margin_x": 2,
+      "margin_y": 0,
+      "width": 20,
+      "height": 20,
+      "elements": {
+        "X1": {
+          "retroarch": "R",
+          "grip_x": "center",
+          "grip_y": "top",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "X1"
+        },
+        "X3": {
+          "retroarch": "R2",
+          "grip_x": "center",
+          "grip_y": "bottom",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "X3"
+        },
+        "X4": {
+          "retroarch": "L",
+          "grip_x": "left",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "X4"
+        },
+        "X2": {
+          "retroarch": "L2",
+          "grip_x": "right",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "X2"
+        }
+      }
+    },
+    "actions": {
+      "grip_x": "right",
+      "grip_y": "bottom",
+      "margin_x": 2,
+      "margin_y": 15,
+      "width": 28,
+      "height": 14,
+      "elements": {
+        "B": {
+          "retroarch": "B",
+          "grip_x": "left",
+          "grip_y": "center",
+          "margin_x": 5,
+          "margin_y": 0,
+          "width": 40,
+          "height": 90,
+          "label": "B",
+          "color": "#333"
+        },
+        "A": {
+          "retroarch": "A",
+          "grip_x": "right",
+          "grip_y": "center",
+          "margin_x": 5,
+          "margin_y": 0,
+          "width": 40,
+          "height": 90,
+          "label": "A",
+          "color": "#333"
+        }
+      }
+    },
+    "menu": {
+      "grip_x": "center",
+      "grip_y": "bottom",
+      "margin_x": 0,
+      "margin_y": 2,
+      "width": 30,
+      "height": 6,
+      "elements": {
+        "START": {
+          "retroarch": "START",
+          "grip_x": "center",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 80,
+          "height": 100,
+          "label": "START",
+          "shape": "pill"
+        }
+      }
+    }
+  },
+  "default_mapping": {
+    "buttons": {
+      "0": "A",
+      "1": "B",
+      "9": "START",
+      "12": "Y1",
+      "13": "Y3",
+      "14": "Y4",
+      "15": "Y2"
+    },
+    "axes": {}
+  }
+}

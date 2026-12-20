@@ -60,6 +60,23 @@ function cookiePairs(headers) {
     .join("; ");
 }
 
+// Who the RomM session belongs to: 204 with the account id, or 403.
+async function account(r) {
+  const reply = await ngx.fetch(r.variables.romm_up + "/api/users/me", {
+    headers: {
+      Cookie: r.headersIn.Cookie || "",
+      Host: r.headersIn.Host,
+    },
+  });
+  const user = reply.status === 200 ? await reply.json() : null;
+  if (!user || !Number.isInteger(user.id)) {
+    r.return(403);
+    return;
+  }
+  r.headersOut["X-Astralemu-Account"] = String(user.id);
+  r.return(204);
+}
+
 async function sso(r) {
   const password = process.env.SHUI_PASSWORD;
   if (!password) {
@@ -101,4 +118,4 @@ async function sso(r) {
   r.return(302, "/accesspage/");
 }
 
-export default { sso, moonlightUser, gamingApp, framing };
+export default { account, sso, moonlightUser, gamingApp, framing };

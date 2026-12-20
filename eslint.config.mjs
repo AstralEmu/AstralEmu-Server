@@ -41,6 +41,17 @@ export default [
     rules,
   },
   {
+    // The front door script runs in the nginx JavaScript engine, not in a
+    // browser: a module with the engine's own object and the environment.
+    files: ["docker/nginx/door.js"],
+    languageOptions: {
+      ecmaVersion: 2024,
+      sourceType: "module",
+      globals: { ngx: "readonly", process: "readonly" },
+    },
+    rules,
+  },
+  {
     files: ["tests/node/**/*.js"],
     languageOptions: {
       ecmaVersion: 2024,

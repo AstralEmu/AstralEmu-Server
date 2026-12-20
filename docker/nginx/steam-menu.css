@@ -68,3 +68,43 @@
 #astralemu-menu-states button {
   width: 100%;
 }
+
+/* The controls dialog: the fork's ControllerMappingDialog, one list that
+   scrolls while the menu stays put. */
+#astralemu-menu-remap {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  width: min(520px, 100%);
+}
+
+.astralemu-remap-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.astralemu-remap-row span {
+  flex: 1;
+}
+
+.astralemu-remap-chip {
+  flex: 0 0 26px !important;
+  height: 26px;
+  border-radius: 50%;
+  background: #555;
+  color: #fff;
+  font-size: 10px;
+  font-weight: bold;
+  line-height: 26px;
+  text-align: center;
+}
+
+.astralemu-remap-value {
+  text-align: right;
+}
+
+.astralemu-remap-row button {
+  flex: 0 0 auto;
+}

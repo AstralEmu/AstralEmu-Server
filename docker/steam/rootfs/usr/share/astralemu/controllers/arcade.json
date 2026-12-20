@@ -1,0 +1,192 @@
+{
+  "name": "Arcade 6-Button",
+  "has_analog": false,
+  "dual_analog": false,
+  "groups": {
+    "dpad": {
+      "grip_x": "left",
+      "grip_y": "bottom",
+      "margin_x": 2,
+      "margin_y": 15,
+      "width": 30,
+      "height": 30,
+      "elements": {
+        "UP": {
+          "retroarch": "UP",
+          "grip_x": "center",
+          "grip_y": "top",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "^"
+        },
+        "DOWN": {
+          "retroarch": "DOWN",
+          "grip_x": "center",
+          "grip_y": "bottom",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "v"
+        },
+        "LEFT": {
+          "retroarch": "LEFT",
+          "grip_x": "left",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": "<"
+        },
+        "RIGHT": {
+          "retroarch": "RIGHT",
+          "grip_x": "right",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 33,
+          "height": 33,
+          "label": ">"
+        }
+      }
+    },
+    "actions_top": {
+      "grip_x": "right",
+      "grip_y": "bottom",
+      "margin_x": 2,
+      "margin_y": 28,
+      "width": 40,
+      "height": 12,
+      "elements": {
+        "1": {
+          "retroarch": "Y",
+          "grip_x": "left",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 28,
+          "height": 90,
+          "label": "1",
+          "color": "#dc143c"
+        },
+        "2": {
+          "retroarch": "X",
+          "grip_x": "center",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 28,
+          "height": 90,
+          "label": "2",
+          "color": "#ffd700"
+        },
+        "3": {
+          "retroarch": "L",
+          "grip_x": "right",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 28,
+          "height": 90,
+          "label": "3",
+          "color": "#00ff00"
+        }
+      }
+    },
+    "actions_bottom": {
+      "grip_x": "right",
+      "grip_y": "bottom",
+      "margin_x": 2,
+      "margin_y": 12,
+      "width": 40,
+      "height": 12,
+      "elements": {
+        "4": {
+          "retroarch": "B",
+          "grip_x": "left",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 28,
+          "height": 90,
+          "label": "4",
+          "color": "#00bfff"
+        },
+        "5": {
+          "retroarch": "A",
+          "grip_x": "center",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 28,
+          "height": 90,
+          "label": "5",
+          "color": "#ff69b4"
+        },
+        "6": {
+          "retroarch": "R",
+          "grip_x": "right",
+          "grip_y": "center",
+          "margin_x": 0,
+          "margin_y": 0,
+          "width": 28,
+          "height": 90,
+          "label": "6",
+          "color": "#9932cc"
+        }
+      }
+    },
+    "menu": {
+      "grip_x": "center",
+      "grip_y": "bottom",
+      "margin_x": 0,
+      "margin_y": 2,
+      "width": 50,
+      "height": 6,
+      "elements": {
+        "COIN": {
+          "retroarch": "SELECT",
+          "grip_x": "left",
+          "grip_y": "center",
+          "margin_x": 5,
+          "margin_y": 0,
+          "width": 40,
+          "height": 100,
+          "label": "COIN",
+          "shape": "pill"
+        },
+        "START": {
+          "retroarch": "START",
+          "grip_x": "right",
+          "grip_y": "center",
+          "margin_x": 5,
+          "margin_y": 0,
+          "width": 40,
+          "height": 100,
+          "label": "START",
+          "shape": "pill"
+        }
+      }
+    }
+  },
+  "default_mapping": {
+    "buttons": {
+      "0": "1",
+      "1": "2",
+      "2": "4",
+      "3": "5",
+      "4": "3",
+      "5": "6",
+      "8": "COIN",
+      "9": "START",
+      "12": "UP",
+      "13": "DOWN",
+      "14": "LEFT",
+      "15": "RIGHT"
+    },
+    "axes": {}
+  }
+}

@@ -103,8 +103,19 @@ fi
 # with which astralemu-save-end commands the running core when the stream
 # session ends. No overlay: the launch runs as it did.
 overlay=${HOME}/.local/share/astralemu/retroarch-session.cfg
-if printf %s "$cmd" | grep -q '_libretro\.so' && [ -r "$overlay" ]; then
-    cmd="$cmd --appendconfig=\"$overlay\""
+# A launch from RomM may add the account's button mapping
+# (ASTRALEMU_REMAP_CONFIG, written by astralemu-remap). RetroArch keeps only
+# the last --appendconfig, and takes several files split by "|".
+appended=
+if printf %s "$cmd" | grep -q '_libretro\.so'; then
+    for file in "$overlay" "${ASTRALEMU_REMAP_CONFIG:-}"; do
+        if [ -n "$file" ] && [ -r "$file" ]; then
+            appended=${appended:+$appended|}$file
+        fi
+    done
+fi
+if [ -n "$appended" ]; then
+    cmd="$cmd --appendconfig=\"$appended\""
 fi
 
 # Gaming Mode: gamescope shows the windows of the Xwayland it owns (DISPLAY=:1)

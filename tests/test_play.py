@@ -405,6 +405,7 @@ def test_play_runs_the_steps_in_order(
             "emulator": "",
             "retroarch": False,
             "appid": 9,
+            "remap": None,
         }
 
 
@@ -488,10 +489,13 @@ GAME = {"platform": "snes", "file": "a.sfc"}
 def test_endpoint_starts_the_game(
     play: Any, endpoint: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    started: list[tuple[str, str]] = []
-    monkeypatch.setattr(play, "play", lambda *a: started.append(a))
-    assert endpoint(GAME) == (202, {"ok": True})
-    assert started == [("snes", "a.sfc", None)]
+    started: list[tuple] = []
+    monkeypatch.setattr(play, "play", lambda *a, **k: started.append((a, k)))
+    assert endpoint(GAME, X_Astralemu_Account="7") == (202, {"ok": True})
+    args, kwargs = started[0]
+    assert args == ("snes", "a.sfc", None)
+    assert kwargs == {"account": "7"}
+    assert len(started) == 1
 
 
 @pytest.mark.parametrize(
@@ -524,7 +528,7 @@ def test_endpoint_address_length_and_failures(
     # under the full suite's load), which says nothing about the endpoint.
     assert endpoint("", Content_Length="abc")[0] == 400
 
-    def fail(*args: Any) -> None:
+    def fail(*args: Any, **kwargs: Any) -> None:
         raise OSError("disk")
 
     monkeypatch.setattr(play, "play", fail)
@@ -708,7 +712,21 @@ def test_the_shortcut_starts_the_requested_game(
     launcher = str(BINARIES / "astralemu-launch")
     assert executed[0][0] == launcher
     assert executed[0][1] == [launcher, "snes", "/r/a b.sfc"]
+    # Neither the netplay flags nor a generated mapping may ride a launch
+    # that was not asked for them.
     assert "ASTRALEMU_NETPLAY_FLAGS" not in executed[0][2]
+    assert "ASTRALEMU_REMAP_CONFIG" not in executed[0][2]
+    Path(play.REQUEST).write_text(
+        json.dumps({"system": "snes", "path": "/r/a", "remap": "/s/retroarch.cfg"}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("ASTRALEMU_REMAP_CONFIG", "stale")
+    play.main([])
+    # This launch's mapping replaces the stale one, in the launch
+    # environment, like the netplay flags.
+    assert executed[1][0] == launcher
+    assert executed[1][2]["ASTRALEMU_REMAP_CONFIG"] == "/s/retroarch.cfg"
+    assert "ASTRALEMU_NETPLAY_FLAGS" not in executed[1][2]
 
 
 def test_the_script_exits_with_the_result(
@@ -859,27 +877,31 @@ def test_rooms_without_a_file_list_nothing(play):
 
 def test_endpoint_carries_the_netplay_block(play, endpoint, tmp_path, monkeypatch):
     started = []
-    monkeypatch.setattr(play, "play", lambda *a: started.append(a))
+    # The launch carries the netplay block and the door-named account.
+    monkeypatch.setattr(play, "play", lambda *a, **k: started.append((a, k)))
     assert endpoint({**GAME, "netplay": {"role": "host"}}) == (202, {"ok": True})
-    assert started == [
-        (
-            "snes",
-            "a.sfc",
-            {
-                "role": "host",
-                "nick": "player",
-                "port": play.NETPLAY_PORT_DEFAULT,
-                "password": "",
-                "max_players": play.NETPLAY_PLAYERS_DEFAULT,
-                "room": "",
-            },
-        )
-    ]
+    args, kwargs = started[0]
+    assert args == (
+        "snes",
+        "a.sfc",
+        {
+            "role": "host",
+            "nick": "player",
+            "port": play.NETPLAY_PORT_DEFAULT,
+            "password": "",
+            "max_players": play.NETPLAY_PLAYERS_DEFAULT,
+            "room": "",
+        },
+    )
+    # No account header here: the empty id reaches play() unchanged.
+    assert kwargs == {"account": ""}
+    assert len(started) == 1
 
 
 def test_the_request_carries_no_flags_without_netplay(play, tmp_path, monkeypatch):
     game = rom(tmp_path, "roms/snes/a.sfc")
     steps = []
+
     # The integrated record names the emulator and the RetroArch marker too:
     # the check returns a command text (the record reads it), the steps stay
     # asserted below.
@@ -909,6 +931,7 @@ def test_the_request_carries_no_flags_without_netplay(play, tmp_path, monkeypatc
             "emulator": "",
             "retroarch": False,
             "appid": 9,
+            "remap": None,
         }
 
 
