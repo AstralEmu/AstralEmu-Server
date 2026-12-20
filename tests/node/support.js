@@ -33,6 +33,11 @@ class FakeElement {
     this.parentNode = null;
   }
 
+  getAttribute(name) {
+    const value = this.attributes[name];
+    return value === undefined ? null : value;
+  }
+
   setAttribute(name, value) {
     this.attributes[name] = value;
     if (name.startsWith("data-")) {

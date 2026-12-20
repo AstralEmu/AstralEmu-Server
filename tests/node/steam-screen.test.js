@@ -43,6 +43,8 @@ function load(options = {}) {
     mouseStorage = null,
     sessionStorage: session = null,
     touchPoints = 0,
+    mouseEvent = true,
+    layoutEvent = true,
     display = "ok",
     frames = null,
     level: brightness = 200,
@@ -111,6 +113,11 @@ function load(options = {}) {
   const timers = [];
   const handlers = {};
   const posts = [];
+  const layoutEvents = [];
+  // What a real browser would hand dispatchEvent for the pad's redraw.
+  const eventCtor = function (type) {
+    this.type = type;
+  };
   document.querySelector = (selector) => (selector === "video" ? video : null);
   const window = {
     location: {
@@ -128,6 +135,18 @@ function load(options = {}) {
     parent: { postMessage: (...args) => posts.push(args) },
     innerWidth,
     innerHeight,
+    dispatchEvent: (event) => layoutEvents.push(event),
+    ...(mouseEvent
+      ? {
+          MouseEvent: function (type, init) {
+            this.type = type;
+            this.clientX = init.clientX;
+            this.clientY = init.clientY;
+            this.button = init.button;
+          },
+        }
+      : {}),
+    ...(layoutEvent ? { Event: eventCtor } : {}),
     devicePixelRatio: 1.5,
     setTimeout: (fn, ms) => (manual ? timers.push({ fn, ms }) : fn()),
     addEventListener: (name, handler) => {
@@ -183,6 +202,8 @@ function load(options = {}) {
     errors,
     warnings,
     displays,
+    layoutEvents,
+    eventCtor,
     window,
     handlers,
     timers,
@@ -999,4 +1020,378 @@ test("a storage that refuses keeps the picture as it is", async () => {
   await flush();
   assert.equal(page.opened.length, 0);
   assert.ok(page.warnings.length);
+});
+test("a DS in a tall window sits at the top and marks the pad's area", async () => {
+  const video = {
+    readyState: 4,
+    currentTime: 1,
+    style: {},
+    videoWidth: 256,
+    videoHeight: 384,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 500, height: 700 }),
+  };
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search:
+      "?hostId=3&appId=8&videoSizeCustom.width=500&videoSizeCustom.height=700&platform=nds",
+    innerWidth: 500,
+    innerHeight: 900,
+    video,
+    manual: true,
+    answers: { "/_astralemu/systems.json": JSON.stringify(REAL) },
+  });
+  await flush();
+  page.timers.forEach((timer) => timer.fn());
+  // The upright game takes its own shape across the width, at the top:
+  // 500 wide is 750 tall at 2:3, within the 900-pixel window.
+  assert.equal(video.style.transform, undefined);
+  assert.equal(video.style.width, "500px");
+  assert.equal(video.style.height, "750px");
+  assert.equal(video.style.top, "0");
+  assert.equal(page.html.attributes["data-astralemu-turned"], "0");
+});
+
+test("a DS touch on the bottom screen reaches the bridge as one mouse, one finger at a time", async () => {
+  const emitted = [];
+  const video = {
+    readyState: 4,
+    currentTime: 1,
+    style: {},
+    videoWidth: 256,
+    videoHeight: 384,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 500, height: 700 }),
+    closest: () => null,
+    dispatchEvent: (event) => emitted.push(event),
+  };
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search:
+      "?hostId=3&appId=8&videoSizeCustom.width=500&videoSizeCustom.height=700&platform=nds",
+    innerWidth: 500,
+    innerHeight: 900,
+    video,
+    manual: true,
+    answers: { "/_astralemu/systems.json": JSON.stringify(REAL) },
+  });
+  await flush();
+  page.timers.forEach((timer) => timer.fn());
+  video.emitted = emitted;
+  const touch = (clientX, clientY) => ({
+    clientX,
+    clientY,
+    preventDefault: () => touch.stopped.push("default"),
+    stopImmediatePropagation: () => touch.stopped.push("stop"),
+    changedTouches: [{ identifier: 7, clientX, clientY }],
+    target: video,
+  });
+  touch.stopped = [];
+
+  // The top screen is not touchable: nothing reaches the bridge.
+  page.handlers.touchstart(touch(250, 200));
+  assert.deepEqual(emitted, []);
+  assert.deepEqual(touch.stopped, ["default", "stop"]);
+
+  // The bottom screen is: a position, then the button.
+  page.handlers.touchstart(touch(250, 500));
+  assert.deepEqual(
+    emitted.map((event) => event.type),
+    ["mousemove", "mousedown"],
+  );
+  const last = emitted.at(-1);
+  assert.equal(last.clientX, 250);
+  assert.equal(last.clientY, 500);
+  assert.equal(last.button, 0);
+  // One finger holds the button: a second one waits.
+  page.handlers.touchstart(touch(300, 500));
+  assert.equal(emitted.length, 2);
+  // The held finger moves the pointer.
+  page.handlers.touchmove(touch(300, 500));
+  assert.equal(emitted.length, 3);
+  assert.equal(emitted[2].type, "mousemove");
+  // Lifting it releases, and the next finger may take over.
+  page.handlers.touchend(touch(300, 500));
+  assert.equal(emitted.at(-1).type, "mouseup");
+  page.handlers.touchcancel(touch(300, 500));
+  assert.equal(emitted.length, 4);
+  assert.equal(touch.stopped.filter((stop) => stop === "stop").length, 6);
+});
+
+test("a game's touch outside its zone, and on the pad, leaves the bridge alone", async () => {
+  const emitted = [];
+  const video = {
+    readyState: 4,
+    currentTime: 1,
+    style: {},
+    videoWidth: 256,
+    videoHeight: 384,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 500, height: 700 }),
+    closest: () => null,
+    dispatchEvent: (event) => emitted.push(event),
+  };
+  // A 3DS: 10 percent white at both sides of the stream, on top of the
+  // bottom-half zone.
+  const held = {
+    ...REAL,
+    "3ds": REAL["3ds"],
+  };
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search:
+      "?hostId=3&appId=8&videoSizeCustom.width=500&videoSizeCustom.height=700&platform=3ds",
+    innerWidth: 500,
+    innerHeight: 900,
+    video,
+    manual: true,
+    answers: { "/_astralemu/systems.json": JSON.stringify(REAL) },
+  });
+  await flush();
+  page.timers.forEach((timer) => timer.fn());
+  const touch = (clientX, clientY, target) => ({
+    clientX,
+    clientY,
+    preventDefault: () => {},
+    stopImmediatePropagation: () => {},
+    changedTouches: [{ identifier: 1, clientX, clientY }],
+    target,
+  });
+  // In the left white band (the stream holds the 400x480 game in a 500-wide
+  // window, so the first 50 pixels are white).
+  page.handlers.touchstart(touch(20, 600, video));
+  assert.deepEqual(emitted, []);
+  // In the bottom screen, past the band: the press lands.
+  page.handlers.touchstart(touch(400, 600, video));
+  assert.equal(emitted.length, 2);
+  // The pad and the menu keep their own touches.
+  const mine = { closest: () => ({ id: "astralemu-pad" }) };
+  ["touchstart", "touchmove", "touchend"].forEach((name) =>
+    page.handlers[name](touch(250, 500, mine)),
+  );
+  assert.equal(emitted.length, 2);
+  assert.equal(
+    video.videoWidth,
+    256,
+    "the descriptors of the stream still stand",
+  );
+  void held;
+});
+
+test("a vertical console from Play keeps the game's shape at the window's width", async () => {
+  const page = load({
+    manual: true,
+    innerWidth: 400,
+    innerHeight: 800,
+    search: "?platform=nds",
+    answers: {
+      "/_astralemu/systems.json": JSON.stringify(REAL),
+      "api/hosts": hosts({ host_id: 1, paired: "Paired" }),
+      "api/apps?host_id=1": apps("Steam Big Picture"),
+    },
+  });
+  await flush();
+  // An upright DS fills the width at its own 2:3 shape, inside the window.
+  assert.deepEqual(page.displays[0].body, { width: 600, height: 900 });
+  assert.match(
+    page.opened[0],
+    /videoSizeCustom.width=600&videoSizeCustom.height=900/,
+  );
+  assert.match(page.opened[0], /platform=nds/);
+});
+
+test("a touch on a stream without a picture is nobody's", async () => {
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search:
+      "?hostId=3&appId=8&videoSizeCustom.width=500&videoSizeCustom.height=700&platform=nds",
+    innerWidth: 500,
+    innerHeight: 900,
+    manual: true,
+    video: null,
+    answers: { "/_astralemu/systems.json": JSON.stringify(REAL) },
+  });
+  await flush();
+  page.timers.forEach((timer) => timer.fn());
+  const touch = {
+    clientX: 250,
+    clientY: 500,
+    preventDefault: () => {},
+    stopImmediatePropagation: () => {},
+    changedTouches: [{ identifier: 1, clientX: 250, clientY: 500 }],
+    target: { closest: () => null },
+  };
+  assert.doesNotThrow(() => page.handlers.touchstart(touch));
+});
+
+test("a console without pointer zones leaves the touch to the bridge", async () => {
+  const video = {
+    readyState: 4,
+    currentTime: 1,
+    style: {},
+    videoWidth: 256,
+    videoHeight: 384,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 500, height: 700 }),
+    closest: () => null,
+    dispatchEvent: (event) => emitted.push(event),
+  };
+  const emitted = [];
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search:
+      "?hostId=3&appId=8&videoSizeCustom.width=500&videoSizeCustom.height=700&platform=gb",
+    innerWidth: 500,
+    innerHeight: 900,
+    video,
+    manual: true,
+    answers: { "/_astralemu/systems.json": JSON.stringify(REAL) },
+  });
+  await flush();
+  page.timers.forEach((timer) => timer.fn());
+  page.handlers.touchstart({
+    clientX: 250,
+    clientY: 500,
+    preventDefault: () => {},
+    stopImmediatePropagation: () => {},
+    changedTouches: [{ identifier: 1, clientX: 250, clientY: 500 }],
+    target: video,
+  });
+  assert.deepEqual(emitted, [], "gb is not a pointer console");
+});
+
+test("a pointer console with no white zone takes the touch anywhere on the game", async () => {
+  const emitted = [];
+  const video = {
+    readyState: 4,
+    currentTime: 1,
+    style: {},
+    // No decode size yet: the stream's own proportions stand in.
+    videoWidth: 0,
+    videoHeight: 0,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 500, height: 700 }),
+    closest: () => null,
+    dispatchEvent: (event) => emitted.push(event),
+  };
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search:
+      "?hostId=3&appId=8&videoSizeCustom.width=500&videoSizeCustom.height=700&platform=ngc",
+    innerWidth: 500,
+    innerHeight: 900,
+    video,
+    manual: true,
+    answers: { "/_astralemu/systems.json": JSON.stringify(REAL) },
+  });
+  await flush();
+  page.timers.forEach((timer) => timer.fn());
+  page.handlers.touchstart({
+    clientX: 250,
+    clientY: 400,
+    preventDefault: () => {},
+    stopImmediatePropagation: () => {},
+    changedTouches: [{ identifier: 1, clientX: 250, clientY: 400 }],
+    target: video,
+  });
+  assert.deepEqual(
+    emitted.map((event) => event.type),
+    ["mousemove", "mousedown"],
+  );
+  assert.equal(emitted[0].clientX, 250);
+  assert.equal(emitted[0].clientY, 400);
+});
+
+test("the touch press works without the browser's MouseEvent too", async () => {
+  const emitted = [];
+  const video = {
+    readyState: 4,
+    currentTime: 1,
+    style: {},
+    videoWidth: 640,
+    videoHeight: 480,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 500, height: 700 }),
+    closest: () => null,
+    dispatchEvent: (event) => emitted.push(event),
+  };
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search:
+      "?hostId=3&appId=8&videoSizeCustom.width=500&videoSizeCustom.height=700&platform=ngc",
+    innerWidth: 500,
+    innerHeight: 900,
+    video,
+    manual: true,
+    mouseEvent: false,
+    answers: { "/_astralemu/systems.json": JSON.stringify(REAL) },
+  });
+  await flush();
+  page.timers.forEach((timer) => timer.fn());
+  page.handlers.touchstart({
+    clientX: 250,
+    clientY: 400,
+    preventDefault: () => {},
+    stopImmediatePropagation: () => {},
+    changedTouches: [{ identifier: 1, clientX: 250, clientY: 400 }],
+    target: video,
+  });
+  assert.deepEqual(
+    emitted.map((event) => event.type),
+    ["mousemove", "mousedown"],
+  );
+});
+
+test("the pad redraw follows a real browser event", async () => {
+  const video = {
+    readyState: 4,
+    currentTime: 1,
+    style: {},
+    videoWidth: 256,
+    videoHeight: 384,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 500, height: 700 }),
+  };
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search:
+      "?hostId=3&appId=8&videoSizeCustom.width=500&videoSizeCustom.height=700&platform=nds",
+    innerWidth: 500,
+    innerHeight: 900,
+    video,
+    manual: true,
+    answers: { "/_astralemu/systems.json": JSON.stringify(REAL) },
+  });
+  await flush();
+  page.timers.forEach((timer) => timer.fn());
+  assert.ok(page.layoutEvents.length >= 1, "the pad hears the redraw");
+  assert.ok(
+    page.layoutEvents.at(-1) instanceof page.eventCtor,
+    "a proper Event leaves for the pad",
+  );
+  assert.equal(page.layoutEvents.at(-1).type, "astralemu-layout");
+});
+
+test("the pad redraw goes out even without the browser's Event", async () => {
+  const video = {
+    readyState: 4,
+    currentTime: 1,
+    style: {},
+    videoWidth: 256,
+    videoHeight: 384,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 500, height: 700 }),
+  };
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search:
+      "?hostId=3&appId=8&videoSizeCustom.width=500&videoSizeCustom.height=700&platform=nds",
+    innerWidth: 500,
+    innerHeight: 900,
+    video,
+    manual: true,
+    layoutEvent: false,
+    answers: { "/_astralemu/systems.json": JSON.stringify(REAL) },
+  });
+  await flush();
+  page.timers.forEach((timer) => timer.fn());
+  assert.ok(page.layoutEvents.length >= 1, "the pad still hears the redraw");
+  assert.equal(page.layoutEvents.at(-1).type, "astralemu-layout");
+  assert.equal(
+    page.layoutEvents.at(-1) instanceof page.eventCtor,
+    false,
+    "the plain event a browser without the constructor takes",
+  );
 });
