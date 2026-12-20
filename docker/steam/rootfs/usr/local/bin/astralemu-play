@@ -384,7 +384,12 @@ def make_server():
 def install():
     """The launchers in the home (Steam's runtime hides /usr) and the shortcut."""
     os.makedirs(BIN, exist_ok=True)
-    for name in ("astralemu-play", "astralemu-launch"):
+    for name in (
+        "astralemu-play",
+        "astralemu-launch",
+        "astralemu-windows",
+        "astralemu-romm-sync",
+    ):
         shutil.copy(os.path.join(HERE, name), os.path.join(BIN, name))
     if (
         subprocess.run(

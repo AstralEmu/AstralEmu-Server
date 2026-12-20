@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""Run a Windows or fan game of the RomM library through Proton.
+
+usage: astralemu-windows <archive, folder or program>
+
+The library is read-only, so the game is unpacked once into a writable store,
+with its own Proton prefix. The saves are what the game changed since then (in
+its folder and in the prefix's user folders): they come back from RomM before
+the start, and go to RomM while the game runs and after it ends.
+"""
+
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+HOME = Path(os.environ.get("HOME", "/home/steamheadless"))
+HERE = Path(__file__).resolve().parent
+USER = "drive_c/users/steamuser"
+USER_DIRS = ("Documents", "Saved Games", "AppData")
+# Caches and engine leftovers, never a save.
+NOISE_DIRS = {
+    "cache",
+    "code cache",
+    "gpucache",
+    "shadercache",
+    "grshadercache",
+    "dawncache",
+    "temp",
+    "crashpad",
+    "crash reports",
+    "crashdumps",
+    "dictionaries",
+    "blob_storage",
+    "microsoft",
+}
+NOISE_SUFFIXES = (".log", ".dmp", ".stackdump", ".tmp")
+HELPERS = re.compile(
+    r"unins|setup|redist|crash|notification_helper|dxwebsetup|vc_?redist", re.I
+)
+
+
+class GameError(Exception):
+    """The game cannot be started, with the reason."""
+
+
+def log(message):
+    print(f"astralemu-windows: {message}", file=sys.stderr, flush=True)
+
+
+def store():
+    path = os.environ.get("ASTRALEMU_WIN_STORE")
+    return Path(path) if path else HOME / "Emulation/storage/windows"
+
+
+def inside(root, name):
+    """root/name, refused when the member name leads out of root."""
+    target = os.path.normpath(os.path.join(root, name))
+    if not target.startswith(os.path.normpath(root) + os.sep):
+        raise GameError(f"unsafe path in the archive: {name}")
+    return Path(target)
+
+
+def unpack(source, target):
+    if source.is_dir():
+        shutil.copytree(source, target, symlinks=True)
+    elif source.suffix.lower() == ".zip":
+        with zipfile.ZipFile(source) as archive:
+            for info in archive.infolist():
+                inside(str(target), info.filename)
+            archive.extractall(target)
+    elif source.suffix.lower() == ".exe":
+        target.mkdir(parents=True)
+        shutil.copy2(source, target / source.name)
+    else:
+        raise GameError(f"not a zip, folder or exe: {source.name}")
+
+
+def walk(root):
+    """(relative name, stat) of the files under root that may hold a save."""
+    for base, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d.lower() not in NOISE_DIRS]
+        for name in files:
+            if name.lower().endswith(NOISE_SUFFIXES):
+                continue
+            path = Path(base) / name
+            if path.is_file() and not path.is_symlink():
+                yield path.relative_to(root).as_posix(), path.stat()
+
+
+def signature(source):
+    stat = source.stat()
+    return [source.name, stat.st_size, stat.st_mtime_ns]
+
+
+def install(source):
+    """The game's writable folder, unpacked again when the library file changed.
+
+    The previous copy is kept aside, and what the player changed in it is
+    carried over: nothing of theirs is deleted.
+    """
+    home = store() / source.stem
+    record = home / "installed.json"
+    wanted = signature(source)
+    known = json.loads(record.read_text()) if record.is_file() else None
+    if known and known["source"] == wanted:
+        return home
+    home.mkdir(parents=True, exist_ok=True)
+    staging = home / "game.new"
+    shutil.rmtree(staging, ignore_errors=True)
+    log(f"unpacking {source.name}")
+    unpack(source, staging)
+    manifest = {n: [s.st_size, s.st_mtime_ns] for n, s in walk(staging)}
+    game = home / "game"
+    if game.exists():
+        old = home / f"game.previous-{time.time_ns()}"
+        kept = changed(game, known["files"] if known else {})
+        game.rename(old)
+        for name in kept:
+            target = staging / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(old / name, target)
+    staging.rename(game)
+    record.write_text(json.dumps({"source": wanted, "files": manifest}))
+    return home
+
+
+def changed(root, manifest):
+    return [
+        name
+        for name, stat in walk(root)
+        if manifest.get(name) != [stat.st_size, stat.st_mtime_ns]
+    ]
+
+
+def save_files(home):
+    """{member name of the save archive: file} of everything the game wrote."""
+    manifest = json.loads((home / "installed.json").read_text())["files"]
+    game = home / "game"
+    found = {f"game/{n}": game / n for n in changed(game, manifest)}
+    user = home / "prefix/pfx" / USER
+    for folder in USER_DIRS:
+        for name, _stat in walk(user / folder):
+            found[f"user/{folder}/{name}"] = user / folder / name
+    return found
+
+
+def pick_program(game):
+    chosen = os.environ.get("ASTRALEMU_WIN_EXE")
+    if chosen:
+        program = inside(str(game), chosen)
+        if not program.is_file():
+            raise GameError(f"ASTRALEMU_WIN_EXE is not in the game: {chosen}")
+        return program
+    found = [
+        p
+        for p in game.rglob("*")
+        if p.suffix.lower() == ".exe" and p.is_file() and not HELPERS.search(p.name)
+    ]
+    if not found:
+        raise GameError("no Windows program in this game")
+    return min(
+        found,
+        key=lambda p: (
+            len(p.relative_to(game).parts),
+            p.name.lower() != "game.exe",
+            -p.stat().st_size,
+            p.name,
+        ),
+    )
+
+
+def libraries():
+    steam = HOME / ".local/share/Steam"
+    found = [steam]
+    listing = steam / "steamapps/libraryfolders.vdf"
+    if listing.is_file():
+        paths = re.findall(r'"path"\s+"([^"]+)"', listing.read_text())
+        found += [Path(p) for p in paths if Path(p) != steam]
+    return found
+
+
+def version(folder):
+    return tuple(int(n) for n in re.findall(r"\d+", folder.name))
+
+
+def proton_command(program):
+    """The newest installed Proton, inside the Steam runtime it asks for."""
+    chosen = os.environ.get("ASTRALEMU_PROTON")
+    steam = HOME / ".local/share/Steam"
+    folders = [steam / "compatibilitytools.d"]
+    folders += [lib / "steamapps/common" for lib in libraries()]
+    tools = [Path(chosen)] if chosen else []
+    if not chosen:
+        for folder in folders:
+            tools += [p.parent for p in folder.glob("*/proton")]
+    if not tools:
+        raise GameError("no Proton is installed: install one from Steam")
+    tool = max(tools, key=version)
+    command = [str(tool / "proton"), "waitforexitandrun", str(program)]
+    manifest = tool / "toolmanifest.vdf"
+    text = manifest.read_text() if manifest.is_file() else ""
+    needed = re.search(r'"require_tool_appid"\s+"(\d+)"', text)
+    if not needed:
+        return command
+    for library in libraries():
+        acf = library / f"steamapps/appmanifest_{needed[1]}.acf"
+        if acf.is_file():
+            folder = re.search(r'"installdir"\s+"([^"]+)"', acf.read_text())
+            entry = library / "steamapps/common" / folder[1] / "_v2-entry-point"
+            return [str(entry), "--verb=waitforexitandrun", "--", *command]
+    raise GameError(f"the Steam runtime {needed[1]} of {tool.name} is missing")
+
+
+def sync_module():
+    here = str(HERE / "astralemu-romm-sync")
+    loader = importlib.machinery.SourceFileLoader("astralemu_romm_sync", here)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+class Saves:
+    """The exchange of one game's save archive with RomM."""
+
+    def __init__(self, sync, home, rom):
+        self.sync, self.home, self.rom = sync, home, rom
+        self.name = f"{rom.stem}.windows-save.zip"
+        self.base, self.token = sync.base(), sync.token()
+        self.sent = None
+        record = sync.find_rom(self.base, self.token, "win", rom.name)
+        self.rom_id = record.get("id") if record else None
+        if self.rom_id is None:
+            log(f"RomM has no record of {rom.name}: saves stay local")
+
+    def mark(self, files):
+        return {
+            n: (p.stat().st_size, p.stat().st_mtime_ns) for n, p in files.items()
+        }
+
+    def restore(self):
+        """RomM's archive back, unless a local save is at least as new."""
+        status, body = self.sync.api(
+            self.base, self.token, f"/api/saves?rom_id={self.rom_id}"
+        )
+        entries = json.loads(body) if status == 200 and body else []
+        entry = self.sync.newest(
+            [e for e in entries if str(e.get("file_name", "")).endswith(".zip")]
+        )
+        stamp = self.sync.stamp_of(entry) if entry else None
+        local = save_files(self.home)
+        newest = max((p.stat().st_mtime for p in local.values()), default=0)
+        if stamp is None or newest >= stamp:
+            return
+        data = self.sync.fetch_asset(self.base, self.token, "saves", entry)
+        if data is None:
+            return
+        backup = self.home / f"backup/{time.time_ns()}"
+        roots = {
+            "game": self.home / "game",
+            "user": self.home / "prefix/pfx" / USER,
+        }
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            for member in archive.namelist():
+                top, _, rest = member.partition("/")
+                if top not in roots or not rest or rest.endswith("/"):
+                    continue
+                target = inside(str(roots[top]), rest)
+                if target.is_file():
+                    kept = backup / member
+                    kept.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(target, kept)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(archive.read(member))
+                os.utime(target, (stamp, stamp))
+        self.sent = self.mark(save_files(self.home))
+        log("saves restored from RomM")
+
+    def push(self):
+        files = save_files(self.home)
+        mark = self.mark(files)
+        if not files or mark == self.sent:
+            return
+        path = self.home / self.name
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+            for member, source in files.items():
+                archive.write(source, member)
+        if self.sync.upload(
+            self.base, self.token, "saves", self.rom_id, "proton", path
+        ):
+            self.sent = mark
+            log(f"{len(files)} save files sent to RomM")
+
+
+def guarded(step):
+    """A RomM failure is reported and never stops the game."""
+    try:
+        return step()
+    except Exception as error:
+        log(f"RomM exchange ignored ({error})")
+        return None
+
+
+def open_saves(home, source):
+    sync = sync_module()
+    if not sync.enabled():
+        return None
+    saves = Saves(sync, home, source)
+    return saves if saves.rom_id is not None else None
+
+
+def run(command, env, cwd, saves, interval):
+    child = subprocess.Popen(command, env=env, cwd=cwd, start_new_session=True)
+
+    def stop(number, _frame):
+        os.killpg(child.pid, number)
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    while True:
+        try:
+            code = child.wait(timeout=interval)
+            break
+        except subprocess.TimeoutExpired:
+            if saves:
+                guarded(saves.push)
+    if saves:
+        guarded(saves.push)
+    return code
+
+
+def main(argv):
+    if len(argv) != 1:
+        print("usage: astralemu-windows <game>", file=sys.stderr)
+        return 2
+    source = Path(argv[0])
+    try:
+        home = install(source)
+        program = pick_program(home / "game")
+        command = proton_command(program)
+    except (GameError, OSError, zipfile.BadZipFile) as error:
+        log(str(error))
+        return 1
+    prefix = home / "prefix"
+    prefix.mkdir(exist_ok=True)
+    env = dict(
+        os.environ,
+        STEAM_COMPAT_DATA_PATH=str(prefix),
+        STEAM_COMPAT_CLIENT_INSTALL_PATH=str(HOME / ".local/share/Steam"),
+        STEAM_COMPAT_INSTALL_PATH=str(home / "game"),
+    )
+    env.setdefault("SteamAppId", "0")
+    env.setdefault("SteamGameId", env["SteamAppId"])
+    saves = guarded(lambda: open_saves(home, source))
+    if saves:
+        guarded(saves.restore)
+    interval = float(os.environ.get("ASTRALEMU_SYNC_INTERVAL", "300"))
+    return run(command, env, program.parent, saves, interval)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

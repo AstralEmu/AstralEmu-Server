@@ -61,6 +61,7 @@ expand() {
     local out=$1 reference
     out=${out//\{launchers\}/$launchers}
     out=${out//\{apps\}/$apps}
+    out=${out//\{bin\}/$rules_dir/bin}
     out=${out//\{cores\}/$cores}
     # A shell reference, not the path: the command below runs through sh -c.
     # The rules quote {rom} themselves, so the reference goes in bare and the
