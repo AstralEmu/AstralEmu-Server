@@ -350,6 +350,7 @@ def play(platform, name):
                     "system": system,
                     "path": path,
                     "platform": platform,
+                    "name": name,
                     "emulator": emulator,
                     "retroarch": RETROARCH_CMD.search(command) is not None,
                     "appid": appid,
@@ -364,7 +365,9 @@ def session_environment():
     """This process's variables plus the compositor's, from the session's own file."""
     values = dict(os.environ)
     try:
-        with open(os.path.join(RUNTIME, "session-environment"), encoding="utf-8") as handle:
+        with open(
+            os.path.join(RUNTIME, "session-environment"), encoding="utf-8"
+        ) as handle:
             for line in handle:
                 key, separator, value = line.strip().partition("=")
                 if separator and key:
@@ -392,18 +395,53 @@ def set_display(width, height):
     script is what Sunshine runs when it launches an app; a stream that joins the
     running app never gets that run, so the page asks for it.
     """
-    command = shlex.split(setting(
-        "ASTRALEMU_DISPLAY_MODE", "/usr/local/bin/steam-headless-set-display-mode"))
+    command = shlex.split(
+        setting(
+            "ASTRALEMU_DISPLAY_MODE", "/usr/local/bin/steam-headless-set-display-mode"
+        )
+    )
     command += [str(width), str(height), setting("ASTRALEMU_DISPLAY_REFRESH", "60")]
     with DISPLAY_LOCK:
         try:
             done = subprocess.run(
-                command, capture_output=True, env=session_environment(),
-                timeout=float(setting("ASTRALEMU_DISPLAY_SECONDS", "30")))
+                command,
+                capture_output=True,
+                env=session_environment(),
+                timeout=float(setting("ASTRALEMU_DISPLAY_SECONDS", "30")),
+            )
         except (OSError, subprocess.TimeoutExpired) as error:
-            raise PlayError(502, "the streaming box could not change its display") from error
+            raise PlayError(
+                502, "the streaming box could not change its display"
+            ) from error
     if done.returncode != 0:
         raise PlayError(502, "the streaming box could not change its display")
+
+
+def load_tool(name):
+    """A sibling script loaded as a module, the way shortcuts_module loads its."""
+    loader = importlib.machinery.SourceFileLoader(
+        name.replace("-", "_"), os.path.join(HERE, name)
+    )
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+class Launcher:
+    """This very module's names, its locks included, as one object: a script
+    loaded from its file is not listed in sys.modules."""
+
+    def __getattr__(self, name):
+        return globals()[name]
+
+
+def menu_call(function, *args):
+    """One command of the in-game menu (astralemu-menu) on the running game."""
+    menu = load_tool("astralemu-menu")
+    return getattr(menu, function)(
+        Launcher(), load_tool("astralemu-romm-sync"), *args
+    )
 
 
 def fields(body, *names):
@@ -431,39 +469,65 @@ class Handler(BaseHTTPRequestHandler):
         # sees a failed page instead of the reason (measured in the tests).
         length = self.headers.get("Content-Length", "")
         declared = int(length) if length.isdigit() else 0
-        raw = self.rfile.read(declared) if 0 < declared <= 65536 else b""
+        # A screenshot is a picture: it alone may be large, and it is not JSON.
+        picture = self.path == "/screenshot"
+        if picture:
+            kind = "image/png"
+            limit = int(setting("ASTRALEMU_SCREENSHOT_BYTES", str(16 * 1024 * 1024)))
+        else:
+            kind, limit = "application/json", 4096
+        raw = self.rfile.read(declared) if 0 < declared <= max(limit, 65536) else b""
         try:
-            action = {"/launch": self.launch, "/display": self.display}.get(self.path)
+            action = {
+                "/launch": self.launch,
+                "/display": self.display,
+                "/menu": self.menu,
+                "/screenshot": self.screenshot,
+            }.get(self.path)
             if action is None:
                 raise PlayError(404, "unknown address")
-            # A page of another site cannot send a JSON body without the
+            # A page of another site cannot send a JSON or PNG body without the
             # browser asking first, and its Origin is not ours.
             origin = urlsplit(self.headers.get("Origin", "")).netloc
             if not origin or origin != self.headers.get("Host"):
                 raise PlayError(403, "cross-site request refused")
-            if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
-                raise PlayError(400, "a JSON body is expected")
-            if not length.isdigit() or declared > 4096:
+            if self.headers.get("Content-Type", "").split(";")[0] != kind:
+                raise PlayError(400, "a %s body is expected" % kind)
+            if not length.isdigit() or declared > limit:
                 raise PlayError(400, "invalid request size")
-            try:
-                body = json.loads(raw)
-            except ValueError as error:
-                raise PlayError(400, "invalid request") from error
-            action(body)
+            if picture:
+                body = raw
+            else:
+                try:
+                    body = json.loads(raw)
+                except ValueError as error:
+                    raise PlayError(400, "invalid request") from error
+            result = action(body)
         except PlayError as error:
             self.reply(error.status, {"error": str(error)})
         except OSError as error:
             print("astralemu-play: %s" % error, file=sys.stderr)
             self.reply(500, {"error": "the streaming box failed to start the game"})
         else:
-            self.reply(202, {"ok": True})
-
+            if result is None:
+                self.reply(202, {"ok": True})
+            else:
+                self.reply(200, result)
 
     def launch(self, body):
         play(*fields(body, "platform", "file"))
 
     def display(self, body):
         set_display(*display_size(*fields(body, "width", "height")))
+
+    def menu(self, body):
+        action = fields(body, "action")[0]
+        return menu_call(
+            "act", load_tool("astralemu-save-end"), action, body.get("state_id")
+        )
+
+    def screenshot(self, data):
+        return menu_call("screenshot", data)
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):

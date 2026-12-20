@@ -399,6 +399,7 @@ def test_play_runs_the_steps_in_order(
             "system": "snes",
             "path": str(game),
             "platform": "snes",
+            "name": "a.sfc",
             "emulator": "",
             "retroarch": False,
             "appid": 9,
@@ -529,6 +530,32 @@ def test_endpoint_address_length_and_failures(
         500,
         {"error": "the streaming box failed to start the game"},
     )
+
+
+def test_endpoint_runs_a_menu_command_and_takes_a_picture(
+    play: Any, endpoint: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[tuple[Any, ...]] = []
+
+    def call(function: str, *args: Any) -> dict[str, bool]:
+        asked.append((function, *args[-2:]))
+        return {"ok": True}
+
+    monkeypatch.setattr(play, "menu_call", call)
+    monkeypatch.setattr(play, "load_tool", lambda name: name)
+    body = {"action": "load_state", "state_id": 4}
+    assert endpoint(body, "/menu") == (200, {"ok": True})
+    png = "p" * 70000
+    assert endpoint(png, "/screenshot", Content_Type="image/png") == (200, {"ok": True})
+    assert asked == [("act", "load_state", 4), ("screenshot", png.encode())]
+    assert endpoint("x", "/screenshot")[0] == 400
+    monkeypatch.setenv("ASTRALEMU_SCREENSHOT_BYTES", "10")
+    assert endpoint("p" * 100, "/screenshot", Content_Type="image/png")[0] == 400
+
+
+def test_a_menu_call_reaches_the_menu_on_the_running_game(play: Any) -> None:
+    with pytest.raises(play.PlayError):
+        play.menu_call("screenshot", b"")
 
 
 def test_a_first_start_has_no_socket_to_replace(

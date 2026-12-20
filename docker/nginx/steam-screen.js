@@ -18,6 +18,7 @@
   var SAMPLE_WIDTH = 32;
   var SAMPLE_HEIGHT = 18;
   var LIGHT = 24;
+  var ROTATION = "astralemu-rotation";
 
   // The game this page was opened for (the door's Play flow adds it), and the
   // descriptor of every platform: its native shape, copied from the RomM
@@ -38,8 +39,20 @@
     if (!found || !found.native) {
       return 0;
     }
-    var portrait = window.innerHeight > window.innerWidth;
-    return portrait && found.native[0] > found.native[1] ? 90 : 0;
+    if (window.innerHeight <= window.innerWidth) {
+      return 0;
+    }
+    // The menu's rotate button flips the automatic choice, portrait only:
+    // that is the only place it is offered, so the only place to undo it.
+    var turned = found.native[0] > found.native[1];
+    return turned !== flipped() ? 90 : 0;
+  }
+  function flipped() {
+    try {
+      return window.localStorage.getItem(ROTATION) === "1";
+    } catch {
+      return false;
+    }
   }
 
   // While this script decides, then while the stream connects, a loading cover
@@ -363,14 +376,16 @@
     }
   }
 
+  // One value of the stream page's own address.
+  function field(name) {
+    var search = window.location.search || "";
+    var found = new RegExp("[?&]" + name + "=([^&]*)").exec(search);
+    return found ? found[1] : "";
+  }
+
   // The size of a stream is fixed when it starts: a window that changed size
   // (moved to another screen, fullscreen) starts it again at the new size.
   function follow() {
-    var search = window.location.search || "";
-    function field(name) {
-      var found = new RegExp("[?&]" + name + "=([^&]*)").exec(search);
-      return found ? found[1] : "";
-    }
     var pending = 0;
     window.addEventListener("resize", function () {
       pending += 1;
@@ -387,6 +402,22 @@
           open(field("hostId"), field("appId"), size.width, size.height);
         }
       }, DEBOUNCE);
+    });
+  }
+
+  // The in-game menu's rotate button: flip the stored choice and start the
+  // stream again at the shape it now asks for.
+  function rotation() {
+    window.addEventListener("astralemu-rotate", function () {
+      try {
+        window.localStorage.setItem(ROTATION, flipped() ? "0" : "1");
+      } catch (error) {
+        console.warn("astralemu: the rotation cannot be kept", error);
+        return;
+      }
+      var size = streamSize();
+      tell("loading");
+      open(field("hostId"), field("appId"), size.width, size.height);
     });
   }
 
@@ -416,6 +447,7 @@
       window.addEventListener(name, pointer, true);
     });
     follow();
+    rotation();
     waitForPicture(POLLS);
   }
 
@@ -444,6 +476,9 @@
       });
   }
   function start() {
+    if (shape() && shape().native) {
+      document.documentElement.setAttribute("data-astralemu-rotatable", "1");
+    }
     if (/\/stream\.html$/.test(window.location.pathname)) {
       bare();
     } else {

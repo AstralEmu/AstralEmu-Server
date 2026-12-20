@@ -947,3 +947,56 @@ test("the button uses the bridge's own fullscreen when there is one", () => {
   page.body.children[0].click();
   assert.deepEqual(page.calls, ["bridge"]);
 });
+
+test("the menu's rotate button flips a portrait game and restarts the stream", async () => {
+  const store = storage();
+  const open = () =>
+    load({
+      pathname: "/steampage/stream.html",
+      search:
+        "?hostId=3&appId=8&videoSizeCustom.width=600&videoSizeCustom.height=1200&platform=gba",
+      innerWidth: 400,
+      innerHeight: 800,
+      manual: true,
+      mouseStorage: store,
+      answers: { "/_astralemu/systems.json": SHAPES },
+    });
+  const page = open();
+  await flush();
+  assert.equal(page.html.attributes["data-astralemu-rotatable"], "1");
+  page.handlers["astralemu-rotate"]();
+  await flush();
+  assert.equal(store.data["astralemu-rotation"], "1");
+  assert.deepEqual(page.displays.at(-1).body, { width: 600, height: 1200 });
+  assert.match(page.opened.at(-1), /hostId=3&appId=8&.*width=600/);
+  const again = open();
+  await flush();
+  again.handlers["astralemu-rotate"]();
+  await flush();
+  assert.equal(store.data["astralemu-rotation"], "0");
+  assert.match(again.opened.at(-1), /width=900&videoSizeCustom.height=600/);
+});
+
+test("a storage that refuses keeps the picture as it is", async () => {
+  const page = load({
+    pathname: "/steampage/stream.html",
+    search: "?hostId=3&platform=gba",
+    innerWidth: 400,
+    innerHeight: 800,
+    manual: true,
+    mouseStorage: {
+      getItem: () => {
+        throw new Error("denied");
+      },
+      setItem: () => {
+        throw new Error("denied");
+      },
+    },
+    answers: { "/_astralemu/systems.json": SHAPES },
+  });
+  await flush();
+  page.handlers["astralemu-rotate"]();
+  await flush();
+  assert.equal(page.opened.length, 0);
+  assert.ok(page.warnings.length);
+});

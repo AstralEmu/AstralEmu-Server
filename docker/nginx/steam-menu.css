@@ -1,0 +1,70 @@
+
+/* The in-game menu: the whole of it fits the window, only the state list
+   scrolls. */
+#astralemu-menu-button {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 2147483646;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 20px;
+  opacity: 0.6;
+}
+
+#astralemu-menu {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483645;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5vmin;
+  padding: 48px 12px 12px;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.8);
+  color: #fff;
+  font: 14px sans-serif;
+}
+
+#astralemu-menu[hidden],
+#astralemu-menu [hidden] {
+  display: none;
+}
+
+#astralemu-menu-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 1.5vmin;
+  width: min(520px, 100%);
+}
+
+#astralemu-menu button {
+  padding: min(12px, 2vmin) 8px;
+  border: 1px solid #666;
+  border-radius: 6px;
+  background: #222;
+  color: #fff;
+}
+
+#astralemu-menu-volume {
+  width: min(320px, 100%);
+}
+
+#astralemu-menu-states {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  width: min(520px, 100%);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#astralemu-menu-states button {
+  width: 100%;
+}

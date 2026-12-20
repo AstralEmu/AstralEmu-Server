@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""The in-game menu of the stream page: the RomM fork's player commands.
+
+Port of PlayerMenu.vue / Player.vue (features/play-with-native-retroarch).
+A RetroArch core is commanded over the network-command socket the fork used;
+any other emulator gets what a process can be asked from outside (pause,
+restart, exit). astralemu-playd loads this file and serves it.
+"""
+
+import contextlib
+import json
+import os
+import signal
+import tempfile
+from datetime import datetime
+from pathlib import Path
+
+# Menu action -> RetroArch network command (retroarch_instance.py's map).
+RA_COMMANDS = {
+    "pause": "PAUSE_TOGGLE",
+    "restart": "RESET",
+    "fast_forward": "FAST_FORWARD",
+    "quick_save": "SAVE_STATE",
+    "quick_load": "LOAD_STATE",
+}
+# What every emulator can do, whatever it is.
+PROCESS_ACTIONS = ("pause", "restart", "screenshot", "save_quit", "exit")
+RA_ACTIONS = ("fast_forward", "quick_save", "quick_load", "load_state")
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+def record(play):
+    """The launch record of the running game, else a refusal."""
+    try:
+        with open(play.REQUEST, encoding="utf-8") as handle:
+            found = json.load(handle)
+        appid = found["appid"]
+        if not isinstance(appid, int) or not play.game_pids(appid):
+            raise play.PlayError(409, "no game is running")
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise play.PlayError(409, "no game is running") from error
+    return found
+
+
+def stopped(pid):
+    try:
+        with open("/proc/%d/stat" % pid, encoding="utf-8", errors="replace") as handle:
+            return handle.read().rsplit(")", 1)[1].split()[0] == "T"
+    except (OSError, IndexError):
+        return False
+
+
+def resume(play, appid):
+    """A frozen process cannot act on SIGTERM: thaw it before it is ended."""
+    play.send(play.game_pids(appid), signal.SIGCONT)
+
+
+def rom_of(sync, game):
+    if not sync.enabled():
+        return None
+    rom = sync.find_rom(
+        sync.base(),
+        sync.token(),
+        game.get("platform"),
+        game.get("name") or os.path.basename(game["path"]),
+    )
+    return rom if rom and isinstance(rom.get("id"), int) else None
+
+
+def states_of(sync, rom):
+    if rom is None:
+        return []
+    status, body = sync.api(
+        sync.base(), sync.token(), "/api/states?rom_id=%d" % rom["id"]
+    )
+    entries = json.loads(body) if status == 200 and body else []
+    entries.sort(key=lambda e: e.get("updated_at") or "", reverse=True)
+    return [
+        {k: e.get(k) for k in ("id", "file_name", "updated_at")}
+        for e in entries
+        if isinstance(e.get("id"), int)
+    ]
+
+
+def describe(play, sync, game):
+    retroarch = game.get("retroarch") is True
+    rom = rom_of(sync, game)
+    actions = list(PROCESS_ACTIONS) + (list(RA_ACTIONS) if retroarch else [])
+    if rom is None:
+        actions = [a for a in actions if a not in ("screenshot", "load_state")]
+    return {
+        "actions": actions,
+        "states": states_of(sync, rom) if retroarch else [],
+        "rom_id": rom["id"] if rom else None,
+    }
+
+
+def load_state(play, sync, save_end, game, port, state_id):
+    """Put RomM's state in slot 0, the replaced file kept aside, and load it."""
+    rom = rom_of(sync, game)
+    if state_id not in [entry["id"] for entry in states_of(sync, rom)]:
+        raise play.PlayError(404, "this game has no such state")
+    data = sync.fetch_asset(sync.base(), sync.token(), "states", {"id": state_id})
+    if data is None:
+        raise play.PlayError(502, "RomM did not send the state")
+    stem = os.path.splitext(os.path.basename(game["path"]))[0]
+    target = sync.retro_dirs()["savestate_directory"] / (stem + ".state")
+    sync.write_restored(target, data, {})
+    save_end.ra_command(port, "LOAD_STATE")
+
+
+def act(play, sync, save_end, action, state_id=None):
+    game = record(play)
+    if action == "describe":
+        return describe(play, sync, game)
+    appid = game["appid"]
+    retroarch = game.get("retroarch") is True
+    if action not in PROCESS_ACTIONS + (RA_ACTIONS if retroarch else ()):
+        raise play.PlayError(422, "this emulator cannot do that")
+    port = 0
+    if retroarch:
+        port = save_end.retroarch_keys(save_end.play_overlay_path(play))[1]
+    if action == "exit":
+        resume(play, appid)
+        play.stop_running(appid)
+    elif action == "save_quit":
+        resume(play, appid)
+        save_end.run()
+    elif retroarch:
+        if not port:
+            raise play.PlayError(503, "RetroArch network commands are off")
+        if action == "load_state":
+            load_state(play, sync, save_end, game, port, state_id)
+        else:
+            save_end.ra_command(port, RA_COMMANDS[action])
+    elif action == "pause":
+        pids = play.game_pids(appid)
+        paused = any(stopped(pid) for pid in pids)
+        play.send(pids, signal.SIGCONT if paused else signal.SIGSTOP)
+    else:
+        # The whole launch again: it ends the game, restores from RomM and
+        # restarts the push loop, which a bare relaunch would leave stopped.
+        resume(play, appid)
+        play.play(game.get("platform"), game.get("name"))
+    return {"ok": True}
+
+
+def screenshot(play, sync, data):
+    """The frame the player sees, filed in RomM under the running game."""
+    game = record(play)
+    if not data.startswith(PNG_MAGIC):
+        raise play.PlayError(400, "a PNG picture is expected")
+    rom = rom_of(sync, game)
+    if rom is None:
+        raise play.PlayError(503, "RomM has no record of this game")
+    stem = os.path.splitext(os.path.basename(game["path"]))[0]
+    name = "%s.%s.png" % (stem, datetime.now().strftime("%Y%m%d-%H%M%S"))
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / name
+        path.write_bytes(data)
+        with contextlib.suppress(FileNotFoundError):
+            if sync.upload(
+                sync.base(),
+                sync.token(),
+                "screenshots",
+                rom["id"],
+                game.get("emulator") or "",
+                path,
+            ):
+                return {"ok": True}
+    raise play.PlayError(502, "RomM refused the screenshot")
