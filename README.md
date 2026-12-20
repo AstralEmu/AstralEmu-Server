@@ -42,7 +42,7 @@ in the stack's environment variables to build from a branch.
 | Service | Address |
 | --- | --- |
 | RomM | `http://<host>:8090` (`ROMM_PORT`, never 8080: Steam uses it on the host network for Decky Loader) |
-| Front door (RomM + theme + /steam/ + /access/) | `http://<host>:8081` (`ASTRALEMU_HTTP_PORT`) |
+| Front door (RomM + theme + the /steam and /access tabs) | `http://<host>:8081` (`ASTRALEMU_HTTP_PORT`) |
 | Steam desktop (SHUI web UI) | `https://<host>:8483` (self-signed certificate) |
 | Sunshine (Moonlight) | `https://<host>:47990` |
 
@@ -65,45 +65,80 @@ RomM is not modified. An `nginx` service in this stack is the one origin:
 it proxies RomM byte for byte, except for three additions injected on the way
 out, and it guards the streaming paths.
 
-- `/`: RomM with the AstralEmu theme (Astraloid wallpaper, logo and colours),
-  **Steam** and **Access** entries in its menu, and an **Open in Steam** button
-  on a game page.
-- `/steam/`: the Moonlight (WebRTC) session. Sunshine encodes on the GPU of
-  the `steam-headless` service; the bridge only re-packetises and the browser
-  decodes, so it needs no GPU of its own and renders fullscreen with no UI
-  around it.
+- `/`: RomM with the AstralEmu theme (Astraloid wallpaper, logo and colours)
+  and **Steam** and **Access** entries in its menu. Every Play of RomM (game
+  page, cards, list rows, menus, its own player routes) starts the game on the
+  streaming box and lands on the Steam tab; a game page or card without a Play
+  button gets one.
+- `/steam` and `/access`: RomM's own pages, header and menu kept, showing the
+  matching raw page in a frame over their content. Over the frame the header
+  hides; it comes back when the pointer touches the top edge and hides again
+  when the pointer leaves it.
+- `/steampage/`: the raw Moonlight (WebRTC) session as a bare screen. It goes
+  straight into the Sunshine app named by `SUNSHINE_GAMING_APP` (default
+  `Steam Big Picture`), with the video at the window's size in device pixels
+  and no sidebar or top bar. The fullscreen button shows on hover, and
+  connection errors stay visible. Until a host is paired and reachable, the
+  bridge's own pages show instead. Sunshine encodes on the GPU of the
+  `steam-headless` service; the bridge only re-packetises and the browser
+  decodes, so it needs no GPU of its own.
 
   **Serve it over HTTPS.** The browser only exposes the Gamepad API, the
   keyboard lock and the WebCodecs decoder in a secure context, so over plain
   HTTP a controller never appears in the bridge's page and the video falls back
   to a slower decoder. The stack's own port is HTTP on purpose: TLS belongs to
   the reverse proxy in front (see "Behind a reverse proxy").
-- `/access/`: the streaming box's own web UI (Steam Headless UI).
+- `/accesspage/`: the streaming box's own web UI (Steam Headless UI), signed in
+  by the front door through `/accesspage/login`.
 - `/sunshine/`: Sunshine's own page, for pairing and configuration.
 
-`/steam/`, `/access/` and `/sunshine/` sit behind `auth_request`: nginx asks
-RomM who the visitor is (`GET /api/users/me` with the visitor's cookie) and
-closes the door with a redirect to `/login` for anything but a valid session.
-A forged or stale cookie is refused by RomM itself (the session lives
-server-side, in Redis).
+`/steam/` and `/access/` redirect (302) to the `/steam` and `/access` tabs.
+`/steampage` and `/accesspage` redirect (301) to the address with the trailing
+slash, because the raw pages load their assets by relative URL.
 
-The **Open in Steam** button resolves the ROM to its Steam app id through
-`/_astralemu/steam-map.json`, written by `astralemu-shortcuts` in the steam
-service (a console Retro Library does not know gets its shortcuts before
-Steam starts). It opens `steam://rungameid/<id>`, which Steam accepts while
-the desktop session is up. The same idea on the box: a Decky Loader plugin
-installs a **Back to RomM** entry in Steam's own menu.
+`/steampage/`, `/accesspage/`, `/sunshine/`, `POST /_astralemu/launch` and
+`POST /_astralemu/display` sit behind `auth_request`: nginx asks RomM who the
+visitor is (`GET /api/users/me` with the visitor's cookie) and refuses anything
+but a valid session (a page redirects to `/login`, the two POST addresses answer
+403). A forged or stale cookie is refused by RomM itself (the session lives
+server-side, in Redis). The two POST addresses accept no other method and no
+body over 4 KiB, and their endpoint refuses a cross-site `Origin`.
+
+### Play on the server
+
+One fixed non-Steam shortcut, **AstralEmu Play** (renamed with
+`ASTRALEMU_PLAY_NAME`), is installed before Steam starts. `POST
+/_astralemu/launch` records the requested game in the `steam-headless`
+service, switches the box to Gaming Mode and starts that shortcut with
+`steam://rungameid`, so a new game never needs a Steam restart. A game whose
+console has no emulator on the box is answered with a 422, and the page shows
+the message. `/_astralemu/steam-map.json` is still served, but the browser does
+not read it. After a session switch, Decky Loader is restarted so its plugins
+stay attached.
+
+### Picture shape
+
+Play passes the console to the stream page as
+`/steampage/?platform=<slug>`, where `<slug>` is RomM's platform slug.
+`docker/nginx/systems.json` gives the native size of 155 RomM slugs, taken from
+the cores of the RomM fork's player. When the window is portrait and the game is
+wider than it is tall, the stream takes the game's shape and the picture is
+turned a quarter turn. Otherwise, and for a console absent from the file or a
+page without `platform`, the stream keeps the window's shape, upright. A window
+that changes size restarts the stream at the new size, and the box's display is
+set to that size first (`POST /_astralemu/display`).
 
 A reverse proxy in front (Traefik or any other) publishes this one service;
 nothing else needs a route.
 
-The RomM session is the only sign-in. For `/steam/` the door names the
+The RomM session is the only sign-in. For `/steampage/` the door names the
 Moonlight user (`MOONLIGHT_USER`) in a header the bridge trusts: anyone
 reaching the bridge directly, without the door, could set that header. The
-bridge runs on the host network (see below) and its port (`MOONLIGHT_BIND_ADDRESS`,
-8095 by default) is therefore answerable on the box's own interfaces, which
-puts the trust on every network the box is on. Only the door's port is
-published by the stack; keep 8095 off any network the browser itself is not on. For `/access/` the door signs in to the desktop
+bridge runs on the host network (see below) and its port (`MOONLIGHT_BIND_HOST`
+and `MOONLIGHT_BIND_PORT`, `127.0.0.1:8095` by default) listens on the loopback
+only, so only the host itself, the door included, can reach it. If you move
+`MOONLIGHT_BIND_HOST` off the loopback, the trust extends to every network that
+can reach that address. For `/accesspage/` the door signs in to the desktop
 web UI with `SHUI_USERNAME` and `USER_PASSWORD`; if that password was changed
 inside the container, the sign-in fails until the two match again. Every RomM
 account therefore reaches the same streaming session.
@@ -113,15 +148,15 @@ account therefore reaches the same streaming session.
 The bridge speaks Moonlight to Sunshine; the first time, the two must trust each
 other, and the trust lives in the bridge's data folder (`MOONLIGHT_DATA_DIR`).
 
-1. Open `/steam/`: the bridge creates its administrator from `MOONLIGHT_USER`
+1. Open `/steampage/`: the bridge creates its administrator from `MOONLIGHT_USER`
    on the first visit.
 2. Add a host with the address Sunshine listens on; the bridge pairs with the PIN
    Sunshine shows. The bridge shipped here follows Sunshine 2026's protocol, which
    wants a `pairing_id` alongside the PIN: a client that posts the bare PIN gets
    `pairing_id must contain exactly 32 hexadecimal characters` and a pairing error.
    The trust is kept in `MOONLIGHT_DATA_DIR`, so this is once per stack.
-3. The app list appears (Desktop, Steam Big Picture); a session starts in the
-   browser and renders fullscreen, no UI around it.
+3. Reload `/steampage/`: it opens the `SUNSHINE_GAMING_APP` session directly,
+   with no UI around the picture.
 
 Sunshine's own web password is set from inside the box:
 `HOME=/home/steamheadless /usr/local/libexec/steam-headless/sunshine --creds <user> <password>`
@@ -151,7 +186,7 @@ traefik.http.services.astralemu.loadbalancer.server.port: "8081"
 (`ROMM_BASE_URL` only shapes links it prints, it never moves a route), and its
 pages request `/api`, `/assets`, `/rom/...` from the site root, so serving it
 under `https://host/romm/` would need RomM itself to be changed. The front door
-therefore expects the site root; `/steam/` and `/access/` are siblings of it.
+therefore expects the site root; `/steam`, `/steampage/` and the other paths above are siblings of it.
 
 The Moonlight bridge runs on the host network, as the streaming box does:
 its ICE candidates then carry the host's own addresses and its media ports are
