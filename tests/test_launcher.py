@@ -84,6 +84,51 @@ def test_check_names_the_command_and_starts_nothing(tmp_path: Path) -> None:
     assert result.stdout.strip() == str(program) + ' "${ASTRALEMU_ROM}"'
 
 
+def test_the_retroarch_session_overlay_is_appended(tmp_path: Path) -> None:
+    program = echo(tmp_path)
+    rules(tmp_path, str(program) + ' -L /cores/snes9x_libretro.so "{rom}"')
+    overlay = tmp_path / ".local/share/astralemu/retroarch-session.cfg"
+    overlay.parent.mkdir(parents=True, exist_ok=True)
+    overlay.write_text('network_cmd_enable = "true"\n', encoding="utf-8")
+    game = rom(tmp_path, "Game.sfc")
+    result = run(tmp_path, "snes", game)
+    assert result.returncode == 0
+    assert f"--appendconfig={overlay}" in result.stdout
+
+
+def test_a_launch_without_the_overlay_runs_unchanged(tmp_path: Path) -> None:
+    program = echo(tmp_path)
+    rules(tmp_path, str(program) + ' -L /cores/snes9x_libretro.so "{rom}"')
+    game = rom(tmp_path, "Game.sfc")
+    result = run(tmp_path, "snes", game)
+    assert result.returncode == 0
+    assert "appendconfig" not in result.stdout
+
+
+def test_a_standalone_launch_takes_no_overlay(tmp_path: Path) -> None:
+    program = echo(tmp_path)
+    rules(tmp_path, str(program) + ' "{rom}"')
+    overlay = tmp_path / ".local/share/astralemu/retroarch-session.cfg"
+    overlay.parent.mkdir(parents=True, exist_ok=True)
+    overlay.write_text('network_cmd_enable = "true"\n', encoding="utf-8")
+    game = rom(tmp_path, "Game.sfc")
+    result = run(tmp_path, "snes", game)
+    assert result.returncode == 0
+    assert "appendconfig" not in result.stdout
+
+
+def test_the_check_returns_the_plain_command(tmp_path: Path) -> None:
+    program = echo(tmp_path)
+    rules(tmp_path, str(program) + ' -L /cores/snes9x_libretro.so "{rom}"')
+    overlay = tmp_path / ".local/share/astralemu/retroarch-session.cfg"
+    overlay.parent.mkdir(parents=True, exist_ok=True)
+    overlay.write_text('network_cmd_enable = "true"\n', encoding="utf-8")
+    game = rom(tmp_path, "Game.sfc")
+    result = run(tmp_path, "snes", game, "--check")
+    plain = f"{program} -L /cores/snes9x_libretro.so " + '"${ASTRALEMU_ROM}"\n'
+    assert result.stdout == plain
+
+
 def test_a_console_without_a_rule_is_refused(tmp_path: Path) -> None:
     rules(tmp_path, "/bin/true")
     game = rom(tmp_path, "Game.cue")

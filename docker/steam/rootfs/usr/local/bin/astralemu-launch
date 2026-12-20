@@ -96,6 +96,16 @@ if [ -n "$check" ]; then
     exit 0
 fi
 
+# RetroArch learns its session overlay here, not in the rules: the overlay
+# is a property of RetroArch, not of a console. It carries the fork's
+# network-command keys (astralemu-play writes it once in the session home),
+# with which astralemu-save-end commands the running core when the stream
+# session ends. No overlay: the launch runs as it did.
+overlay=${HOME}/.local/share/astralemu/retroarch-session.cfg
+if printf %s "$cmd" | grep -q '_libretro\.so' && [ -r "$overlay" ]; then
+    cmd="$cmd --appendconfig=\"$overlay\""
+fi
+
 # Gaming Mode: gamescope shows the windows of the Xwayland it owns (DISPLAY=:1)
 # and keeps each at the size its client commits, so an emulator that opens a
 # Wayland surface on gamescope's own socket is displayed small and centred.

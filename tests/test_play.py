@@ -354,7 +354,12 @@ def test_play_runs_the_steps_in_order(
 ) -> None:
     game = rom(tmp_path, "roms/snes/a.sfc")
     steps: list[Any] = []
-    monkeypatch.setattr(play, "check_emulator", lambda *a: steps.append(("check", *a)))
+
+    def check(*args: Any) -> str:
+        steps.append(("check", *args))
+        return ""
+
+    monkeypatch.setattr(play, "check_emulator", check)
     monkeypatch.setattr(play, "play_appid", lambda vdf: 9)
     monkeypatch.setattr(play, "switch_session", lambda: steps.append("switch"))
     monkeypatch.setattr(play, "stop_running", lambda a: steps.append(("stop", a)))
@@ -362,7 +367,45 @@ def test_play_runs_the_steps_in_order(
     play.play("snes", "a.sfc")
     assert steps == [("check", "snes", str(game)), "switch", ("stop", 9), ("open", 9)]
     with open(play.REQUEST, encoding="utf-8") as handle:
-        assert json.load(handle) == {"system": "snes", "path": str(game)}
+        assert json.load(handle) == {
+            "system": "snes",
+            "path": str(game),
+            "platform": "snes",
+            "emulator": "",
+            "retroarch": False,
+            "appid": 9,
+        }
+
+
+def test_a_retroarch_launch_is_named_in_the_record(
+    play: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    game = rom(tmp_path, "roms/snes/a.sfc")
+    monkeypatch.setattr(
+        play,
+        "check_emulator",
+        lambda *a: f"retroarch.sh -L /cores/snes9x_libretro.so '{game}'",
+    )
+    monkeypatch.setattr(play, "play_appid", lambda vdf: 9)
+    monkeypatch.setattr(play, "switch_session", lambda: None)
+    monkeypatch.setattr(play, "stop_running", lambda a: None)
+    monkeypatch.setattr(play, "open_steam", lambda a: None)
+    play.play("snes", "a.sfc")
+    with open(play.REQUEST, encoding="utf-8") as handle:
+        record = json.load(handle)
+    assert record["retroarch"] is True
+    assert record["emulator"] == "snes9x"
+
+
+def test_the_session_overlay_is_installed_once(play: Any, tmp_path: Path) -> None:
+    path = play.retroarch_session()
+    assert path == str(Path(play.STATE) / "retroarch-session.cfg")
+    text = Path(path).read_text(encoding="utf-8")
+    assert 'network_cmd_enable = "true"' in text
+    assert 'network_cmd_port = "55355"' in text
+    Path(path).write_text("# edited", encoding="utf-8")
+    assert play.retroarch_session() == path
+    assert Path(path).read_text(encoding="utf-8") == "# edited"
 
 
 class UnixConnection(http.client.HTTPConnection):
