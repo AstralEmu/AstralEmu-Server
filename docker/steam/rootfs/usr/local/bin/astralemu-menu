@@ -99,6 +99,13 @@ def describe(play, sync, game):
             if retroarch
             else None
         ),
+        # What the settings dialog offers: the options the map has for it.
+        "options": {
+            "engine": game.get("engine"),
+            "choices": play.load_tool("astralemu-options").choices(
+                game.get("engine")
+            ),
+        },
     }
 
 
@@ -148,7 +155,9 @@ def act(play, sync, save_end, action, state_id=None):
         # The whole launch again: it ends the game, restores from RomM and
         # restarts the push loop, which a bare relaunch would leave stopped.
         resume(play, appid)
-        play.play(game.get("platform"), game.get("name"))
+        play.play(
+            game.get("platform"), game.get("name"), account=game.get("account", "")
+        )
     return {"ok": True}
 
 

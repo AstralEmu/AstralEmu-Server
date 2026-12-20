@@ -16,6 +16,7 @@
     ["load_state", "Save states"],
     ["rotate", "Rotate picture"],
     ["controls", "Controls"],
+    ["settings", "Settings"],
     ["save_quit", "Save and quit"],
     ["exit", "Exit"],
   ];
@@ -64,6 +65,32 @@
   var known = [];
   var settings = null;
   var REMAP = "astralemu-menu-remap";
+  var OPTIONS = "/_astralemu/settings";
+  // The settings dialog: what each option is called and how its values read.
+  var TITLES = {
+    resolution: "Resolution (all emulators)",
+    language: "Language",
+    aspect: "Aspect ratio",
+    rotation: "Screen rotation",
+  };
+  var LANGUAGES = {
+    de: "German",
+    en: "English",
+    es: "Spanish",
+    fr: "French",
+    it: "Italian",
+    ja: "Japanese",
+    ko: "Korean",
+    nl: "Dutch",
+    pt: "Portuguese",
+    ru: "Russian",
+    tw: "Traditional Chinese",
+    zh: "Simplified Chinese",
+  };
+  var options = null;
+  var chosen = null;
+  var form = null;
+  var keep = null;
   // The browser's standard gamepad buttons, in the order the Gamepad API
   // numbers them.
   var PAD = [
@@ -137,6 +164,8 @@
     remap.hidden = true;
     save.hidden = true;
     reset.hidden = true;
+    form.hidden = true;
+    keep.hidden = true;
     stopWaiting();
     say("");
   }
@@ -343,7 +372,84 @@
     return "/_astralemu/retroarch/settings/" + core + "/button-mapping";
   }
 
+  function label(option, value) {
+    if (option === "resolution") {
+      return value + "x";
+    }
+    if (option === "rotation") {
+      return value * 90 + "\u00b0";
+    }
+    return option === "language" ? LANGUAGES[value] || value : value;
+  }
+
+  // The table of the document that holds an option: resolution is the
+  // account's for every emulator, the rest is per emulator.
+  function holder(option) {
+    if (option === "resolution") {
+      return chosen;
+    }
+    chosen.emulators = chosen.emulators || {};
+    var table = chosen.emulators[options.engine] || {};
+    chosen.emulators[options.engine] = table;
+    return table;
+  }
+
+  function choice(option) {
+    var values = options.choices[option];
+    var row = make("label");
+    var select = make("select", "astralemu-option-" + option);
+    var saved = holder(option)[option];
+    var first = make("option", "", "Default");
+    first.value = "";
+    select.appendChild(first);
+    values.forEach(function (value) {
+      var entry = make("option", "", label(option, value));
+      entry.value = String(value);
+      select.appendChild(entry);
+    });
+    select.value = saved === undefined ? "" : String(saved);
+    select.addEventListener("change", function () {
+      var picked = values.filter(function (value) {
+        return String(value) === select.value;
+      });
+      if (picked.length) {
+        holder(option)[option] = picked[0];
+      } else {
+        delete holder(option)[option];
+      }
+    });
+    row.appendChild(make("span", "", TITLES[option]));
+    row.appendChild(select);
+    return row;
+  }
+
+  function openSettings() {
+    grid.hidden = true;
+    say("Loading");
+    get(OPTIONS)
+      .then(function (found) {
+        chosen = found;
+        form.textContent = "";
+        for (var option in options.choices) {
+          form.appendChild(choice(option));
+        }
+        form.hidden = false;
+        keep.hidden = false;
+        say("");
+      })
+      .catch(failed);
+  }
+
+  function saveSettings() {
+    put(OPTIONS, chosen).then(function () {
+      close();
+      say("Saved; the box applies it at the next start of the game");
+    }, failed);
+  }
+
   function open() {
+    form.hidden = true;
+    keep.hidden = true;
     remap.hidden = true;
     save.hidden = true;
     reset.hidden = true;
@@ -367,6 +473,8 @@
         // fork offered the dialog in its player for the same cores).
         settings = body.controls;
         buttons.controls.hidden = !settings;
+        options = body.options;
+        buttons.settings.hidden = !Object.keys(options.choices).length;
         grid.hidden = false;
         say("");
       })
@@ -410,7 +518,9 @@
   }
 
   function press(action) {
-    if (action === "controls") {
+    if (action === "settings") {
+      openSettings();
+    } else if (action === "controls") {
       openControls();
     } else if (action === "screenshot") {
       screenshot();
@@ -458,6 +568,11 @@
   function build() {
     remap = make("div", REMAP, "");
     remap.hidden = true;
+    form = make("div", "astralemu-menu-options");
+    form.hidden = true;
+    keep = make("button", "astralemu-menu-apply", "Save settings");
+    keep.hidden = true;
+    keep.addEventListener("click", saveSettings);
     ITEMS.forEach(function (item) {
       var button = make("button", "", item[1]);
       button.addEventListener("click", function () {
@@ -474,11 +589,20 @@
     reset = make("button", "astralemu-menu-reset", "Reset to defaults");
     reset.hidden = true;
     reset.addEventListener("click", resetControls);
-    [grid, volume(), states, remap, save, reset, message, shut].forEach(
-      function (node) {
-        panel.appendChild(node);
-      },
-    );
+    [
+      grid,
+      volume(),
+      states,
+      remap,
+      form,
+      save,
+      reset,
+      keep,
+      message,
+      shut,
+    ].forEach(function (node) {
+      panel.appendChild(node);
+    });
     toggle.addEventListener("click", function () {
       if (panel.hidden) {
         open();

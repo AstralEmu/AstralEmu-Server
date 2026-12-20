@@ -32,6 +32,7 @@ class Play:
 
     def __init__(self, tmp_path: Path) -> None:
         self.REQUEST = str(tmp_path / "play-request.json")
+        self.STATE = str(tmp_path / "state")
         self.pids = [999999999]
         self.calls: list[Any] = []
 
@@ -44,8 +45,11 @@ class Play:
     def stop_running(self, appid: int) -> None:
         self.calls.append(("stop", appid))
 
-    def play(self, platform: str, name: str) -> None:
-        self.calls.append(("play", platform, name))
+    def load_tool(self, name: str) -> Any:
+        return load(name)
+
+    def play(self, platform: str, name: str, account: str = "") -> None:
+        self.calls.append(("play", platform, name, account))
 
 
 class Sync:
@@ -185,6 +189,7 @@ def test_without_a_romm_record_nothing_romm_is_offered(
         "states": [],
         "rom_id": None,
         "controls": None,
+        "options": {"engine": None, "choices": {}},
     }
 
 
@@ -229,13 +234,19 @@ def test_what_an_emulator_cannot_do_is_refused(menu: Any, tmp_path: Path) -> Non
 
 def test_exit_save_and_restart(menu: Any, tmp_path: Path) -> None:
     play, save = Play(tmp_path), SaveEnd()
-    game(play, retroarch=False)
+    game(play, retroarch=False, account="42")
     sync = Sync(tmp_path)
     menu.act(play, sync, save, "exit")
     menu.act(play, sync, save, "save_quit")
     menu.act(play, sync, save, "restart")
     thaw = ("signal", signal.SIGCONT)
-    assert play.calls == [thaw, ("stop", 9), thaw, thaw, ("play", "snes", "a.sfc")]
+    assert play.calls == [
+        thaw,
+        ("stop", 9),
+        thaw,
+        thaw,
+        ("play", "snes", "a.sfc", "42"),
+    ]
     assert save.calls == ["save_end"]
 
 

@@ -491,6 +491,23 @@ def remap_config(account, emulator, platforms):
         return None
 
 
+def engine_of(command):
+    """The engine a launch command runs, as the settings map names it: the
+    program's name without its suffix (retroarch.sh, Cemu.AppImage), lower
+    case."""
+    words = shlex.split(command or "")
+    return os.path.splitext(os.path.basename(words[0]))[0].lower() if words else ""
+
+
+def apply_options(account, engine):
+    """The account's emulator options. Options that cannot be applied are
+    reported and never stop the launch."""
+    try:
+        load_tool("astralemu-options").apply(STATE, HOME, account, engine)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        print("astralemu-play: options skipped (%s)" % error, file=sys.stderr)
+
+
 def play(platform, name, netplay=None, account=""):
     system, path = resolve_game(platform, name)
     command = check_emulator(system, path)
@@ -517,6 +534,9 @@ def play(platform, name, netplay=None, account=""):
         if netplay and netplay["role"] == "host":
             record_room(netplay, appid, platform, name)
         os.makedirs(STATE, exist_ok=True)
+        # The previous game is ended: it can no longer rewrite its files.
+        engine = engine_of(command)
+        apply_options(account, engine)
         retroarch = RETROARCH_CMD.search(command) is not None
         remap = (
             remap_config(account, emulator, (platform, system)) if retroarch else None
@@ -537,6 +557,9 @@ def play(platform, name, netplay=None, account=""):
             "retroarch": retroarch,
             "appid": appid,
             "remap": remap,
+            "engine": engine,
+            # A restart from the menu launches for the same account.
+            "account": account,
         }
         if flags:
             request["netplay_flags"] = flags
@@ -686,8 +709,20 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as error:
             raise PlayError(400, str(error)) from error
 
+    def settings_api(self, method, body=None):
+        """The account's emulator options document: read it or replace it."""
+        options = load_tool("astralemu-options")
+        if method == "DELETE":
+            raise PlayError(404, "unknown address")
+        try:
+            if method == "PUT":
+                return options.save(STATE, self.account(), body)
+            return options.load(STATE, self.account())
+        except ValueError as error:
+            raise PlayError(400, str(error)) from error
+
     def answer(self, method):
-        """GET, PUT and DELETE of the RetroArch settings."""
+        """GET, PUT and DELETE of the RetroArch and emulator settings."""
         length = self.headers.get("Content-Length", "")
         declared = int(length) if length.isdigit() else 0
         raw = self.rfile.read(declared) if 0 < declared <= 65536 else b""
@@ -706,7 +741,10 @@ class Handler(BaseHTTPRequestHandler):
                     body = json.loads(raw)
                 except ValueError as error:
                     raise PlayError(400, "invalid request") from error
-            result = self.retroarch_api(method, body)
+            if urlsplit(self.path).path == "/settings":
+                result = self.settings_api(method, body)
+            else:
+                result = self.retroarch_api(method, body)
         except PlayError as error:
             self.reply(error.status, {"error": str(error)})
         except OSError as error:
@@ -790,7 +828,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         # The room list of a hosted netplay game the game page reads, then the
         # fork's controller profiles and button mappings of the RetroArch
-        # settings (answer), and anything else is unknown.
+        # settings and the account's emulator options (answer), and anything else
+        # is unknown.
         path, query = (
             urlsplit(self.path).path,
             dict(parse_qsl(urlsplit(self.path).query)),
@@ -802,7 +841,7 @@ class Handler(BaseHTTPRequestHandler):
                 print(f"astralemu-play: {error}", file=sys.stderr)
                 self.reply(500, {"error": "the streaming box failed to list the rooms"})
             return
-        if path.split("/")[1] != "retroarch":
+        if path.split("/")[1] not in ("retroarch", "settings"):
             self.reply(404, {"error": "unknown address"})
             return
         self.answer("GET")

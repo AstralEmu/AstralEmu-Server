@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+"""Apply an account's RomM settings to the emulators' own configuration files.
+
+One row of the map (/etc/astralemu/settings-map.conf, overridable by a copy in
+the session home) says which file, section and key carries one option of one
+engine, in which encoding, and how the account's value lands there:
+
+    engine <TAB> option <TAB> file <TAB> section <TAB> key <TAB> encoding <TAB> values
+
+The emulators have one configuration for the whole box, so what an account
+changed is remembered and put back at the next launch of an account that did not
+choose it (unless the player changed it inside the emulator meanwhile).
+
+astralemu-playd loads this file, serves the documents and applies them.
+
+The values column holds space-separated pairs (semantic=literal); a semantic
+the row does not map is skipped with a warning, never invented. The rows carry
+only what was measured (see the ticket): a gap is an engine the map names
+nothing for, and the emulator keeps its own preconfig then.
+"""
+import json
+import os
+import re
+import sys
+
+HOME = os.environ.get("HOME", "/home/steamheadless")
+STATE = os.path.join(HOME, ".local/share/astralemu")
+LEDGER = "options-originals.json"
+SYSTEM_MAP = "/etc/astralemu/settings-map.conf"
+LOCAL_MAP = os.path.join(STATE, "settings-map.local.conf")
+# The RomM account id the front door reads from the session.
+ACCOUNT = re.compile(r"[0-9]{1,20}")
+LANGUAGE = re.compile(r"[a-z]{2}(-[a-z]{2})?")
+ASPECTS = ("auto", "4:3", "16:9")
+# An option value with no literal in the row is never guessed: it is reported.
+ROW = re.compile(r"^[a-z0-9_-]+$")
+
+
+def warn(message):
+    print("astralemu-options: %s" % message, file=sys.stderr)
+
+
+def rows():
+    """The map's rows: the local file overrides the system one, first wins."""
+    parsed = []
+    seen = set()
+    for path in (LOCAL_MAP, SYSTEM_MAP):
+        try:
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read()
+        except OSError:
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            parts = line.split("\t")
+            if len(parts) != 7:
+                warn("%s:%d: expected 7 tab-separated columns" % (path, number))
+                continue
+            engine, option, file_, section, key, encoding, values = parts
+            if not ROW.match(engine) or not ROW.match(option) or encoding not in (
+                    "conf", "ini", "toml", "qtconf", "json", "xml"):
+                warn("%s:%d: malformed row" % (path, number))
+                continue
+            if (engine, option, file_, key) in seen:
+                continue
+            seen.add((engine, option, file_, key))
+            parsed.append({
+                "engine": engine,
+                "option": option,
+                "file": file_,
+                "section": section,
+                "key": key,
+                "encoding": encoding,
+                "values": dict(
+                    pair.split("=", 1) for pair in values.split() if "=" in pair),
+            })
+    return parsed
+
+
+def wanted(settings, engine, row):
+    """The (semantic, literal) pair a row must write, None when there is none."""
+    if row["option"] == "resolution":
+        semantic = settings.get("resolution")
+    else:
+        semantic = (settings.get("emulators") or {}).get(row["engine"], {}).get(row["option"])
+    if semantic is None:
+        return None
+    literal = row["values"].get(str(semantic))
+    if literal is None:
+        warn("%s of %s: no literal for %r" % (row["option"], row["engine"], semantic))
+        return None
+    return semantic, literal
+
+
+def replace_section(text, section, key, lines):
+    """The text with lines replaced or appended inside one named section.
+
+    A missing section is appended at the end; a missing key inside a present
+    section is appended after its last line. The rest of the file, including
+    the order of its sections, never moves.
+    """
+    marker = re.compile(r"^\[" + re.escape(section) + r"\]$\n?", re.M)
+    found = marker.search(text)
+    if not found:
+        if not lines:
+            return text
+        block = "[%s]\n%s" % (section, "\n".join(lines) + "\n")
+        return (text if text.endswith("\n") or not text else text + "\n") + block
+    end = re.compile(r"^\[.*\]$\n?", re.M).search(text, found.end())
+    stop = end.start() if end else len(text)
+    body = text[found.end():stop]
+    body = re.sub(r"^%s(?:\\default)?\s*=.*$\n?" % re.escape(key),
+                  "", body, flags=re.M)
+    body = body.rstrip("\n")
+    head = text[:found.end()]
+    tail = text[stop:]
+    glued = "".join(line + "\n" for line in ([body] if body else []) + lines)
+    return head + glued + tail
+
+
+def choices(engine):
+    """What the settings dialog may offer for one engine, from the map alone."""
+    offered = {}
+    for row in rows():
+        if row["engine"] != engine:
+            continue
+        values = offered.setdefault(row["option"], [])
+        for semantic, literal in row["values"].items():
+            if literal and semantic not in values:
+                values.append(semantic)
+    for option in ("resolution", "rotation"):
+        if option in offered:
+            offered[option] = sorted(int(value) for value in offered[option])
+    return offered
+
+
+def whole(value, low, high):
+    return type(value) is int and low <= value <= high
+
+
+def check_option(option, value):
+    if option == "language":
+        return isinstance(value, str) and LANGUAGE.fullmatch(value) is not None
+    if option == "aspect":
+        return value in ASPECTS
+    return option == "rotation" and whole(value, 0, 3)
+
+
+def check(document):
+    """The document when every entry is a known option, else ValueError: a typo
+    must never silently mean "no effect"."""
+    if not isinstance(document, dict):
+        raise ValueError("invalid settings: not an object")
+    if set(document) - {"resolution", "emulators"}:
+        raise ValueError("invalid settings")
+    if "resolution" in document and not whole(document["resolution"], 1, 4):
+        raise ValueError("invalid resolution")
+    emulators = document.get("emulators", {})
+    if not isinstance(emulators, dict):
+        raise ValueError("invalid settings")
+    for engine, options in emulators.items():
+        if not ROW.match(engine) or not isinstance(options, dict):
+            raise ValueError("invalid emulator")
+        for option, value in options.items():
+            if not check_option(option, value):
+                raise ValueError("invalid %s" % option)
+    return document
+
+
+def document_path(state, account):
+    if not ACCOUNT.fullmatch(account):
+        raise ValueError("invalid account")
+    return os.path.join(state, "settings", account + ".json")
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+    except FileNotFoundError:
+        return {}
+
+
+def replace_file(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".astralemu.tmp", "w", encoding="utf-8") as handle:
+        handle.write(text)
+    os.replace(path + ".astralemu.tmp", path)
+
+
+def load(state, account):
+    return read_json(document_path(state, account))
+
+
+def save(state, account, document):
+    path = document_path(state, account)
+    replace_file(path, json.dumps(check(document)))
+    return document
+
+
+def current_value(path, row):
+    """What the file holds for the row's key, None when it is absent. A
+    qt-config value travels with its key\\default companion."""
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
+    encoding, key = row["encoding"], row["key"]
+    if encoding == "json":
+        document = json.loads(text)
+        if not isinstance(document, dict):
+            raise ValueError("not an object")
+        return document.get(key)
+    if encoding == "xml":
+        tag = re.search(r"<%s>([^<]*)</%s>" % ((re.escape(key),) * 2), text)
+        return tag.group(1) if tag else None
+    if row["section"]:
+        head = re.search(r"^\[%s\]$" % re.escape(row["section"]), text, re.M)
+        text = text[head.end() :].split("\n[", 1)[0] if head else ""
+    names = [key, key + "\\default"] if encoding == "qtconf" else [key]
+    found = []
+    for name in names:
+        line = re.search(r"^%s[ \t]*=[ \t]*(.*)$" % re.escape(name), text, re.M)
+        found.append(line.group(1) if line else None)
+    if encoding == "conf" and found[0] is not None:
+        return found[0].strip('"')
+    return found if encoding == "qtconf" else found[0]
+
+
+def write_values(path, row, literal):
+    """The literal written in the row's encoding, or a warning when not.
+
+    An empty literal is the map's "this semantic writes nothing here": the
+    companion row of a multi-key option stays silent by design. None removes
+    the key: it was absent before this stack wrote it.
+    """
+    if literal == "":
+        return
+    encoding = row["encoding"]
+    key = row["key"]
+    try:
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError as error:
+        warn("%s: %s" % (path, error))
+        return
+    section = row["section"]
+    if encoding == "conf":
+        line = "" if literal is None else '%s = "%s"\n' % (key, literal)
+        pattern = r"^%s\s*=.*$\n?" % re.escape(key)
+        if re.search(pattern, text, re.M):
+            text = re.sub(pattern, lambda _: line, text, flags=re.M)
+        else:
+            # RetroArch reads its flat config in order: the last assignment
+            # wins, so an absent key is appended at the end.
+            text = (text if text.endswith("\n") else text + "\n") + line
+    elif encoding == "json":
+        try:
+            document = json.loads(text)
+        except ValueError as error:
+            warn("%s: %s" % (path, error))
+            return
+        if not isinstance(document, dict):
+            warn("%s: not an object" % path)
+            return
+        if literal is None:
+            document.pop(key, None)
+        elif isinstance(literal, str) and re.fullmatch(r"-?\d+", literal):
+            document[key] = int(literal)
+        else:
+            document[key] = literal
+        text = json.dumps(document, indent=2) + "\n"
+    elif encoding == "xml":
+        pattern = r"<%s>[^<]*</%s>" % (re.escape(key), re.escape(key))
+        if not re.search(pattern, text):
+            warn("%s: no <%s> to replace" % (path, key))
+            return
+        text = re.sub(pattern, "<%s>%s</%s>" % (key, literal, key), text)
+    elif encoding in ("ini", "toml", "qtconf"):
+        if not section:
+            warn("%s: row with no section" % path)
+            return
+        if encoding == "qtconf":
+            # A restore brings both lines back as they were.
+            pair = literal if isinstance(literal, list) else [literal, "false"]
+            names = [key, key + "\\default"]
+            lines = [
+                "%s=%s" % (name, value)
+                for name, value in zip(names, pair)
+                if value is not None
+            ]
+        else:
+            lines = [] if literal is None else ["%s = %s" % (key, literal)]
+        text = replace_section(text, section, key, lines)
+    temporary = path + ".astralemu.tmp"
+    try:
+        with open(temporary, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(temporary, path)
+    except OSError as error:
+        warn("%s: %s" % (path, error))
+
+
+def apply_row(path, row, literal, ledger, commit):
+    """Write what the account chose, or put back what another account replaced."""
+    mark = "\t".join((path, row["section"], row["key"]))
+    record = ledger.get(mark)
+    if literal:
+        current = current_value(path, row)
+        if record is None or record["written"] != current:
+            record = {"original": current, "written": current}
+        ledger[mark] = record
+        commit()
+        write_values(path, row, literal)
+        record["written"] = current_value(path, row)
+        commit()
+    elif record is not None:
+        if current_value(path, row) == record["written"]:
+            write_values(path, row, record["original"])
+        del ledger[mark]
+        commit()
+
+
+def apply(state, home, account, engine):
+    """Give the engine's files the account's options. A target that cannot be
+    read or written is reported and the others still land."""
+    document = check(load(state, account)) if account else {}
+    ledger_path = os.path.join(state, LEDGER)
+    ledger = read_json(ledger_path)
+
+    def commit():
+        replace_file(ledger_path, json.dumps(ledger))
+
+    for row in rows():
+        if row["engine"] != engine:
+            continue
+        path = row["file"].replace("{home}", home)
+        pair = wanted(document, engine, row)
+        try:
+            apply_row(path, row, pair[1] if pair else None, ledger, commit)
+        except (OSError, ValueError, AttributeError) as error:
+            warn("%s: %s" % (path, error))
+
+
+def main(argv):
+    if len(argv) != 2:
+        print("usage: astralemu-options <account> <engine>", file=sys.stderr)
+        return 2
+    account, engine = argv
+    if not ACCOUNT.fullmatch(account):
+        warn("invalid account name %r" % account)
+        return 0
+    try:
+        apply(STATE, HOME, account, engine)
+    except (OSError, ValueError) as error:
+        warn("%s: %s" % (account, error))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

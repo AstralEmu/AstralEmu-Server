@@ -53,6 +53,15 @@ const ALL = {
   states: [{ id: 4, file_name: "a.state" }],
   rom_id: 3,
   controls: { platform: "snes", core: "snes9x" },
+  options: {
+    engine: "retroarch",
+    choices: {
+      resolution: [1, 2],
+      language: ["fr", "xx"],
+      rotation: [0, 1],
+      aspect: ["4:3"],
+    },
+  },
 };
 
 const PROFILE = {
@@ -160,15 +169,17 @@ function load(options = {}) {
         (sent.action || (url.includes("controllers") ? "profile" : "mapping"));
     const bodyJSON = refused
       ? failure.body
-      : sent.action === "describe"
-        ? describe
-        : url === "/_astralemu/retroarch/controllers/snes"
-          ? profiles
-          : url === "/_astralemu/retroarch/settings/snes9x/button-mapping"
-            ? mapping2 === undefined
-              ? { buttons: { 0: "A", 12: "UP" }, axes: {} }
-              : mapping2
-            : {};
+      : url === "/_astralemu/settings"
+        ? (options.saved ?? {})
+        : sent.action === "describe"
+          ? describe
+          : url === "/_astralemu/retroarch/controllers/snes"
+            ? profiles
+            : url === "/_astralemu/retroarch/settings/snes9x/button-mapping"
+              ? mapping2 === undefined
+                ? { buttons: { 0: "A", 12: "UP" }, axes: {} }
+                : mapping2
+              : {};
     return Promise.resolve({
       ok: !refused,
       status: refused ? 409 : 200,
@@ -492,4 +503,64 @@ test("the volume is this device's own and kept", () => {
   slider.fire("input");
   assert.equal(page.media[0].volume, 0.7);
   assert.equal(page.state.stored["astralemu-volume"], "70");
+});
+
+test("the settings dialog edits the account's options", async () => {
+  const page = await opened({
+    saved: { resolution: 2, emulators: { melonds: { rotation: 1 } } },
+  });
+  page.button("Settings").fire("click");
+  await flush();
+  const list = page.find("astralemu-menu-options");
+  assert.equal(list.hidden, false);
+  const select = (option) => page.find("astralemu-option-" + option);
+  assert.equal(select("resolution").value, "2");
+  assert.equal(select("language").value, "");
+  assert.deepEqual(
+    select("language").children.map((entry) => entry.textContent),
+    ["Default", "French", "xx"],
+  );
+  assert.equal(select("rotation").children[2].textContent, "90°");
+  assert.equal(select("aspect").children[1].textContent, "4:3");
+  assert.equal(select("resolution").children[1].textContent, "1x");
+  select("language").value = "fr";
+  select("language").fire("change");
+  select("resolution").value = "";
+  select("resolution").fire("change");
+  page.find("astralemu-menu-apply").fire("click");
+  await flush();
+  const put = page.state.posts[page.state.posts.length - 1];
+  assert.equal(put.url, "/_astralemu/settings");
+  assert.equal(put.init.method, "PUT");
+  assert.deepEqual(JSON.parse(put.init.body), {
+    emulators: { melonds: { rotation: 1 }, retroarch: { language: "fr" } },
+  });
+  assert.equal(page.find("astralemu-menu").hidden, true);
+});
+
+test("an emulator without options has no settings entry", async () => {
+  const page = await opened({
+    describe: { ...ALL, options: { engine: "mgba", choices: {} } },
+  });
+  assert.equal(page.button("Settings").hidden, true);
+});
+
+test("refused settings are reported", async () => {
+  const failure = { on: "mapping", body: { error: "no settings" } };
+  const page = await opened({ failure });
+  page.button("Settings").fire("click");
+  await flush();
+  assert.equal(said(page), "no settings");
+});
+
+test("settings never saved start from an empty document", async () => {
+  const page = await opened({});
+  page.button("Settings").fire("click");
+  await flush();
+  page.find("astralemu-menu-apply").fire("click");
+  await flush();
+  const put = page.state.posts[page.state.posts.length - 1];
+  assert.deepEqual(JSON.parse(put.init.body), {
+    emulators: { retroarch: {} },
+  });
 });

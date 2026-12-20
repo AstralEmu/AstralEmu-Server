@@ -157,3 +157,12 @@ def test_a_missing_session_is_redirected_from_every_gated_page() -> None:
     for block in gated:
         assert "error_page 403" in block, block
         assert "error_page 401" not in block, block
+
+
+def test_the_emulator_options_are_filed_under_the_romm_account() -> None:
+    block = re.search(
+        r"location = /_astralemu/settings \{(.*?)\n        \}", CONF, re.DOTALL
+    )
+    assert block
+    assert "auth_request /_romm_account;" in block.group(1)
+    assert "proxy_set_header X-Astralemu-Account $astralemu_account;" in block.group(1)

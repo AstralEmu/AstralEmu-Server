@@ -130,6 +130,17 @@ PIN submission on `/api/pin` (it wants `pairing_id`); a client that follows the
 current protocol (the bridge shipped here does) handles that, an older one fails
 with a pairing error.
 
+## Emulator settings per account
+
+The stream page's menu has a Settings entry: resolution (all emulators),
+language, aspect ratio and screen rotation, each offered only for the emulators
+that have a key for it. The choices are stored per RomM account
+(`GET`/`PUT /_astralemu/settings`) and written into the emulator's own
+configuration at the next launch; an option left on "Default" keeps, or gets
+back, the preconfiguration. The written keys are listed in
+`/etc/astralemu/settings-map.conf`; rows of
+`~/.local/share/astralemu/settings-map.local.conf` replace them.
+
 ## Behind a reverse proxy
 
 Publish the front door's one port and let it own every path. The proxy must keep

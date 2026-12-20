@@ -108,3 +108,18 @@
 .astralemu-remap-row button {
   flex: 0 0 auto;
 }
+
+/* The emulator settings: one labelled list per option, the panel stays whole. */
+#astralemu-menu-options {
+  display: flex;
+  flex-direction: column;
+  gap: 1vmin;
+  width: min(520px, 100%);
+}
+
+#astralemu-menu-options label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

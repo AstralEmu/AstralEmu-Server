@@ -406,6 +406,8 @@ def test_play_runs_the_steps_in_order(
             "retroarch": False,
             "appid": 9,
             "remap": None,
+            "engine": "",
+            "account": "",
         }
 
 
@@ -932,6 +934,8 @@ def test_the_request_carries_no_flags_without_netplay(play, tmp_path, monkeypatc
             "retroarch": False,
             "appid": 9,
             "remap": None,
+            "engine": "",
+            "account": "",
         }
 
 
@@ -1031,3 +1035,49 @@ def test_rooms_are_served_on_the_socket(play, monkeypatch):
 
     monkeypatch.setattr(play, "open_rooms", broken)
     assert get("/rooms")[0] == 500
+
+
+def test_the_engine_is_the_program_the_rules_picked(play: Any) -> None:
+    assert play.engine_of('/x/launchers/retroarch.sh -L core.so "a"') == "retroarch"
+    assert play.engine_of('/x/Applications/Cemu.AppImage -f -g "a"') == "cemu"
+
+
+def test_options_that_cannot_be_applied_never_stop_a_launch(
+    play: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def broken(name: str) -> Any:
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(play, "load_tool", broken)
+    play.apply_options("42", "melonds")
+    assert "options skipped (unreadable)" in capsys.readouterr().err
+
+
+def test_the_endpoint_keeps_one_options_document_per_account(
+    play: Any, endpoint: Any, tmp_path: Path
+) -> None:
+    def ask(method: str, body: str = "", number: str = "42") -> tuple[int, Any]:
+        connection = UnixConnection(str(tmp_path / "play.sock"))
+        connection.request(
+            method,
+            "/settings",
+            body,
+            {
+                "Host": "box",
+                "Origin": "http://box",
+                "Content-Type": "application/json",
+                "X-Astralemu-Account": number,
+            },
+        )
+        response = connection.getresponse()
+        answer = response.status, json.loads(response.read())
+        connection.close()
+        return answer
+
+    assert ask("GET") == (200, {})
+    assert ask("PUT", '{"resolution": 2}') == (200, {"resolution": 2})
+    assert ask("GET") == (200, {"resolution": 2})
+    assert ask("GET", number="7") == (200, {})
+    assert ask("PUT", '{"resolution": 9}')[0] == 400
+    assert ask("GET", number="../1")[0] == 400
+    assert ask("DELETE")[0] == 404
