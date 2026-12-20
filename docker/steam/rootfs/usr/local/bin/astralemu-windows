@@ -35,6 +35,14 @@ NOISE_DIRS = {
     "shadercache",
     "grshadercache",
     "dawncache",
+    "browsermetrics",
+    "graphitedawncache",
+    "dawngraphitecache",
+    "dawnwebgpucache",
+    "shared dictionary",
+    "component_crx_cache",
+    "optimization guide",
+    "dxvk",
     "temp",
     "crashpad",
     "crash reports",
@@ -43,7 +51,7 @@ NOISE_DIRS = {
     "blob_storage",
     "microsoft",
 }
-NOISE_SUFFIXES = (".log", ".dmp", ".stackdump", ".tmp")
+NOISE_SUFFIXES = (".log", ".dmp", ".stackdump", ".tmp", ".pma")
 HELPERS = re.compile(
     r"unins|setup|redist|crash|notification_helper|dxwebsetup|vc_?redist", re.I
 )

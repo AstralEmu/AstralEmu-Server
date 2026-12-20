@@ -91,6 +91,9 @@ def test_noise_and_links_are_not_saves(win: Any, tmp_path: Path) -> None:
     home = installed(win, tmp_path)
     user = home / "prefix/pfx" / win.USER
     put(user / "AppData/Local/g/Cache/blob")
+    put(user / "AppData/Local/g/BrowserMetrics/heavy.pma")
+    put(user / "AppData/Local/g/GraphiteDawnCache/index")
+    put(user / "AppData/Local/g/dxvk/state.bin")
     put(user / "AppData/Local/g/debug.log")
     put(user / "Documents/slot1")
     os.symlink(tmp_path / "G.zip", user / "Documents/link")
